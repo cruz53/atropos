@@ -1,7 +1,7 @@
 # Atropos Language Specification
 
 **Document status:** Draft
-**Specification version:** 0.3
+**Specification version:** 0.4
 **Project status:** Pre-alpha
 
 ## 1. Scope
@@ -234,6 +234,36 @@ Atropos source files shall use UTF-8 encoding.
 Compilers shall accept both LF and CRLF line endings.
 
 Line-ending style shall be semantically insignificant.
+
+A UTF-8 byte order mark at the start of a file shall be ignored.
+
+### 3.4 Lexical Elements
+
+These rules are proposed in `docs/decisions/0010-lexical-rules.md`. They apply
+to Ladder Diagram and to Program structure; other control languages may add to
+them.
+
+**Names** begin with a letter `A`-`Z` or an underscore, followed by letters,
+digits, and underscores.
+
+**Case is not significant** in names, keywords, and standard element names.
+`StartPB` and `STARTPB` are the same name. Tools shall display a name as it was
+written.
+
+**Comments** are `// to the end of the line` or `(* enclosed *)`. Enclosed
+comments may span lines and do not nest. A comment has no effect on the program.
+
+**Numbers** are decimal: `24`, `-10`, `80.0`, `1.5e3`. A decimal point must have
+digits on both sides.
+
+**Times** are `T#` followed by one or more numbers with units: `T#3s`,
+`T#500ms`, `T#1m30s`, `T#1.5s`.
+
+* Units are `d`, `h`, `m`, `s`, `ms`, `us`, and `ns`.
+* Units appear at most once each, largest first.
+* Only the last number may have a fraction.
+* The value must be a whole number of nanoseconds and fit in a signed 64-bit
+  integer.
 
 ## 4. Program Organization
 

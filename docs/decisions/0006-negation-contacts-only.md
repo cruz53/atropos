@@ -1,6 +1,6 @@
 # 0006: Negation applies to contacts only
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-30
 **Specified in:** `spec/ladder.md` §4.7 (D6)
 

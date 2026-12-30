@@ -1,6 +1,6 @@
 # 0008: Reserved standard-element names
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-30
 **Specified in:** `spec/ladder.md` §4.8 (D8)
 

@@ -409,7 +409,9 @@ automation vendor or standards organization.
 Atropos is currently at the beginning of specification and architecture
 development.
 
-There is no production compiler or runtime.
+There is no production compiler or runtime. The first part of the compiler, the
+ladder front end, parses and checks ladder source. It does not generate code yet.
+See [compiler/README.md](compiler/README.md) to build it.
 
 The immediate priorities are:
 
@@ -422,7 +424,8 @@ The immediate priorities are:
 6. Define the Structured Text language profile.
 7. Define the Atropos intermediate representation.
 8. Define the compiler/runtime ABI boundary.
-9. Build the first parser and semantic analysis prototype.
+9. Build the first parser and semantic analysis prototype. *(ladder parser
+   working; semantic analysis needs the type system)*
 10. Execute a minimal mixed-language control application in simulation.
 
 The project is intentionally beginning with specification work before

@@ -1,6 +1,6 @@
 # 0009: Program bodies run in source order
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-30
 **Specified in:** `spec/language.md` §5.3, `spec/execution-model.md` §6.2 and §8.2
 

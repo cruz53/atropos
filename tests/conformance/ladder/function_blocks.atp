@@ -1,0 +1,29 @@
+// Every standard function block with every input it accepts (spec/ladder.md 4.6).
+
+PROGRAM Blocks
+
+LADDER Timers
+    RUNG OnDelay    A & T1:TON(PT := T#1m30s) -> X;
+    RUNG OffDelay   A & T2:TOF(PT := T#1.5s) -> X;
+    RUNG Pulse      A & T3:TP(PT := Preset) -> X;
+    RUNG InBranch   A & (B | T4:TON(PT := T#500ms)) -> X;
+    RUNG InBranch2  A | (B & T5:TON(PT := T#500ms)) -> X;
+END_LADDER
+
+LADDER Others
+    RUNG Rising     A & E1:R_TRIG() -> X;
+    RUNG Falling    A & E2:F_TRIG() -> X;
+    RUNG CountUp    A & C1:CTU(R := Rst, PV := 24) -> X;
+    RUNG CountDown  A & C2:CTD(LD := Load, PV := 24) -> X;
+    RUNG CountBoth  A -> C3:CTUD(CD := B, R := Rst, LD := Load, PV := 24);
+    RUNG SetWins    A & L1:SR(R := Rst) -> X;
+    RUNG ResetWins  A & L2:RS(R1 := Rst) -> X;
+
+    // S and R are not reserved: they are ordinary names outside a coil qualifier.
+    RUNG PlainNames S & !R -> MOVE(S, R);
+
+    (* Legal, but the timer input is always TRUE. *)
+    RUNG OnRail     A | T6:TON(PT := T#1s) -> X;  //! ATP0305
+END_LADDER
+
+END_PROGRAM

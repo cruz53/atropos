@@ -9,10 +9,11 @@ One file per significant decision: what was decided, why, and what it costs.
 | [0003](0003-iec-element-names.md) | IEC 61131-3 element names | Accepted; names corrected 2026-12-30 | 2026-07-23 |
 | [0004](0004-one-statement-per-rung.md) | One statement per rung | Accepted | 2026-07-23 |
 | [0005](0005-cpp-compiler.md) | Compiler implemented in C++ | Accepted | 2026-07-23 |
-| [0006](0006-negation-contacts-only.md) | Negation applies to contacts only | Proposed | 2026-12-30 |
-| [0007](0007-function-block-power-flow.md) | Power flow through function blocks | Proposed | 2026-12-30 |
-| [0008](0008-reserved-element-names.md) | Reserved standard-element names | Proposed | 2026-12-30 |
-| [0009](0009-program-body-order.md) | Program bodies run in source order | Proposed | 2026-12-30 |
+| [0006](0006-negation-contacts-only.md) | Negation applies to contacts only | Accepted | 2026-12-30 |
+| [0007](0007-function-block-power-flow.md) | Power flow through function blocks | Accepted | 2026-12-30 |
+| [0008](0008-reserved-element-names.md) | Reserved standard-element names | Accepted | 2026-12-30 |
+| [0009](0009-program-body-order.md) | Program bodies run in source order | Accepted | 2026-12-30 |
+| [0010](0010-lexical-rules.md) | Lexical rules | Proposed | 2026-12-30 |
 
 **Status values:** *Proposed* (reflected in the specification, awaiting
 maintainer acceptance), *Accepted*, *Superseded by NNNN*.

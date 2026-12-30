@@ -1,0 +1,52 @@
+// The eight canonical rungs from spec/ladder.md section 3.
+
+PROGRAM Canonical
+
+LADDER Rungs
+
+    // R1: seal-in motor start
+    RUNG MotorSeal
+        (StartPB | MotorRun) & !StopPB -> MotorRun;
+
+    // R2: parallel branch with a series sub-condition
+    RUNG FillControl
+        HighLevel | (ManualFill & FillEnable) -> FillValve;
+
+    // R3: nested branch, series guard, two outputs
+    RUNG ConveyorPermissive
+        Auto & (Sensor1 | Sensor2) | (Manual & Override) & !Fault
+            -> Conveyor
+            -> AlarmReset;
+
+    // R4: comparison in-rung
+    RUNG HighTemp
+        GT(TankTemp, 80.0) & PumpRun -> HighTempAlarm;
+
+    // R5: function block mid-rung, then the split form
+    RUNG DelayedMotor
+        RunCmd & Timer1:TON(PT := T#3s) -> Motor;
+
+    RUNG AuxTimer
+        MotorRun -> AuxDelay:TON(PT := T#3s);
+
+    RUNG AuxOut
+        AuxDelay.Q -> AuxContactor;
+
+    // R6: one-shot
+    RUNG CycleTrigger
+        FloatSw & Cycle_ONS:R_TRIG() -> CycleStart;
+
+    // R7: set and reset pair
+    RUNG FaultSet
+        OverTemp -> HeaterFault(S);
+
+    RUNG FaultClear
+        ResetPB & !OverTemp -> HeaterFault(R);
+
+    // R8: data move
+    RUNG PublishTotal
+        CalcDone -> MOVE(FlowTotal, HMI_Display);
+
+END_LADDER
+
+END_PROGRAM

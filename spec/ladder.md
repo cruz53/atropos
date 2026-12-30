@@ -1,7 +1,7 @@
 # Atropos Ladder Textual Representation — Working Draft
 
 **Document status:** Working draft
-**Revision:** 0.4 (2026-12-30)
+**Revision:** 0.5 (2026-12-30)
 **Supersedes:** ladder-exploration.md rev 0.1–0.2. The candidate-syntax
 evaluation is complete; this document describes the adopted Atropos ladder
 format. The rejected alternatives (instruction-stream, pure-expression, and
@@ -23,8 +23,7 @@ history.
 | D7 | Power flow through function blocks | **Defined power input and power output per block type**, and a defined power input at every position in a rung (§4.6). |
 | D8 | Telling coils, actions, and boolean elements apart | **Reserved standard-element names** (§4.8). |
 
-Each decision is recorded in `docs/decisions/`. D6, D7, and D8 are proposed
-there and reflected here pending acceptance.
+Each decision is recorded in `docs/decisions/`.
 
 Still open, carried to normative `ladder.md`: multiple-coil-write policy
 (§4.3), comparison element form, edge-contact sugar, rung comments,
@@ -452,7 +451,7 @@ cross-references address rungs unambiguously.
 If field experience shows rung-name fatigue, these are the starting
 points; multi-statement rungs under a single plain `RUNG` remain rejected.
 
-### 4.6 Power flow through a rung (D7, proposed)
+### 4.6 Power flow through a rung (D7)
 
 Every position in a rung has a defined **power input**. This matters most
 for function blocks, whose state depends on it.
@@ -526,7 +525,7 @@ function block's power input is connected directly to the left rail.
 Power pins for user-defined Function Blocks depend on the Function Block
 declaration syntax and remain open (§7).
 
-### 4.7 Negation applies to contacts only (D6, proposed)
+### 4.7 Negation applies to contacts only (D6)
 
 `!` is the normally-closed contact. It may precede a variable reference
 (`!StopPB`, `!Timer1.Q`) and nothing else. `!(A | B)`, `!GT(a, b)`,
@@ -551,7 +550,7 @@ from the comparison and use its normally-closed contact.
 The diagnostic for a negated group should show the equivalent contact form.
 The renderer shall never rewrite logic to make it drawable.
 
-### 4.8 Reserved standard-element names (D8, proposed)
+### 4.8 Reserved standard-element names (D8)
 
 `HeaterFault(S)` and `MOVE(a, b)` have the same shape: a name followed by
 parentheses. The name decides which one it is:
@@ -610,9 +609,15 @@ ref       = ident { "." ident } ;                     (* first ident not reserve
 time_lit  = ("T"|"t") "#" duration ;                 (* T#3s, T#500ms, T#1m30s *)
 ```
 
-Known gaps for normative `ladder.md`: lexical rules for `ident`, `number`,
-and `duration`; rung comments; edge-contact sugar; full catalog
-enumeration.
+`ident`, `number`, and `time_lit` follow the lexical rules in `language.md`
+§3.4, which are the authority where this sketch is less precise.
+
+A compiler may limit the size of a rung. The limit shall be no lower than 1000
+elements and 100 levels of parentheses, and exceeding it shall be an error.
+
+Known gaps for normative `ladder.md`: rung comments as metadata;
+edge-contact sugar; full catalog enumeration; boolean and string literals as
+values, which are currently rejected.
 
 ## 7. Remaining Decisions for Normative `ladder.md`
 

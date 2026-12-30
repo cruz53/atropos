@@ -1,6 +1,6 @@
 # 0007: Power flow through function blocks
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-30
 **Specified in:** `spec/ladder.md` §4.6 (D7)
 
