@@ -1,7 +1,7 @@
 # Atropos Execution Model Specification
 
 **Document status:** Draft  
-**Specification version:** 0.1  
+**Specification version:** 0.2  
 **Project status:** Pre-alpha
 
 ## 1. Scope
@@ -400,20 +400,22 @@ one task.
 
 When a task invokes a Program:
 
-1. The Program begins at its defined entry body.
-2. The Program executes its control language bodies and explicit invocations in
-   defined order.
+1. The Program begins at the first control language body in its source.
+2. Each control language body executes once, in source order.
 3. Called routines, Functions, and Function Blocks execute when reached.
 4. Control returns to the calling location after a synchronous call completes.
-5. Program execution completes when the end of the active invocation path is
-   reached.
+5. Program execution completes when its last control language body completes.
+
+A control language body placed directly in a Program needs no call. Code that
+must run only under some condition belongs in a routine or a Function Block, or
+is conditioned within the body itself.
 
 Declarations outside the active invocation path shall not execute.
 
 ### 6.3 Program Completion
 
-A Program invocation completes when its main body and all synchronous calls
-made from that body have completed.
+A Program invocation completes when all of its control language bodies, and all
+synchronous calls made from them, have completed.
 
 Program completion does not destroy local persistent state or Function Block
 instance state.
@@ -503,11 +505,15 @@ The physical location of unrelated declarations shall not affect execution.
 
 ### 8.2 Routine Invocation
 
-A routine is an executable body associated with a Program or another permitted
-Program Organization Unit.
+A routine is a callable body associated with a Program or another permitted
+Program Organization Unit. It is distinct from a control language body placed
+directly in a Program, which executes as part of the Program's main sequence
+(Section 6.2).
 
-A routine shall execute only when explicitly invoked or when designated as the
-entry body of an invoked Program Organization Unit.
+A routine shall execute only when explicitly invoked.
+
+Routine declaration and call syntax is not yet defined. Until it is, a Program
+contains control language bodies only.
 
 Routine invocation is synchronous unless an asynchronous execution mechanism
 is explicitly defined by a later specification.
@@ -558,7 +564,7 @@ specification.
 ### 9.2 Ladder Diagram
 
 Ladder Diagram logic shall execute in defined rung order. Rungs execute in
-source order within their routine.
+source order within their control language body.
 
 Within a rung, evaluation shall follow the Ladder Diagram execution rules
 defined by `ladder.md`.
@@ -567,8 +573,8 @@ Ladder Diagram rung evaluation shall not short-circuit. Every element in a
 rung's contact expression shall be evaluated or executed on every scan in
 which the rung is reached, including elements in parallel branches whose
 power-flow result is already determined. An in-rung Function Block executes
-with its boolean input driven by the power flow at its position, and
-therefore executes on every scan in which its rung is reached, regardless
+with its power input pin driven by the power flow at its position, as defined
+in `ladder.md`, and therefore executes on every scan in which its rung is reached, regardless
 of upstream contact state. A compiler or runtime may skip evaluation only
 where skipping is provably unobservable (see Section 20).
 
@@ -578,8 +584,8 @@ within the same task activation, consistent with Section 7.2.
 The policy for multiple writes to the same coil remains under definition in
 `ladder.md`.
 
-A Ladder routine shall complete after all reachable rungs in the routine
-have been evaluated.
+A Ladder Diagram body shall complete after all of its rungs have been
+evaluated.
 
 ### 9.3 Function Block Diagram
 

@@ -1,7 +1,7 @@
 # Atropos Language Specification
 
 **Document status:** Draft
-**Specification version:** 0.2
+**Specification version:** 0.3
 **Project status:** Pre-alpha
 
 ## 1. Scope
@@ -83,7 +83,7 @@ deviation is documented.
 
 Atropos uses IEC 61131-3 vocabulary for standard language elements, including
 standard function blocks (such as `TON`, `CTU`, and `R_TRIG`) and standard
-functions (such as `GT` and `MOV`-class operations). Vendor-specific
+functions (such as `GT` and `MOVE`). Vendor-specific
 instruction mnemonics are not part of the Atropos language. Translation of
 vendor-specific textual formats into Atropos source is a tooling concern, not
 a language concern.
@@ -258,7 +258,7 @@ A Program may contain:
 * Local variables
 * Function calls
 * Function block instances
-* Control language routines or bodies
+* One or more control language bodies
 * References to visible global symbols
 
 A Program shall not execute solely because it exists in source.
@@ -352,6 +352,10 @@ The compiler shall not infer the language of a control body from its contents.
 
 Language identity shall be explicit.
 
+A control language body placed directly in a Program is part of that Program's
+main sequence (§5.3). It is distinct from a **routine**, which executes only
+when called. Routine declaration and call syntax is not yet defined (§15).
+
 ### 5.2 Cross-Language References
 
 Control language bodies may reference symbols declared in the shared Atropos
@@ -378,9 +382,15 @@ Atropos symbol table.
 
 Execution shall begin with a Program invoked by the configured task model.
 
-Within that Program, execution proceeds in defined source order through the
-main program body and through any routines, Functions, or Function Blocks that
-are explicitly invoked.
+Each time a Program is invoked, all of its control language bodies execute
+once, in the order they appear in the Program's source. No call is needed to
+run them. This is an explicit exception to the general rule in §3.2.
+
+Writes made by an earlier body shall be observable by later bodies in the same
+invocation.
+
+Routines, Functions, and Function Blocks execute only where they are explicitly
+invoked from a body that is executing.
 
 A declaration that is not reached through the active invocation path shall not
 execute solely because it exists in source.
@@ -666,7 +676,7 @@ The following language design questions remain unresolved:
 * Whether one source file may contain multiple Programs
 * Exact control language block delimiters *(Ladder Diagram: working draft in
   `ladder.md`; ST, FBD, SFC: open)*
-* Routine and control body invocation syntax
+* Routine declaration and call syntax, including conditional calls
 * Namespace or module support
 * Global variable declaration organization
 * Variable initialization syntax
@@ -682,11 +692,12 @@ The following language design questions remain unresolved:
 * Standard Function Block organization
 
 The following previously open questions have working-draft resolutions
-recorded in `ladder.md` and `docs/decisions/`:
+recorded in this document, `ladder.md`, and `docs/decisions/`:
 
 * Ladder Diagram textual representation and rung structure
 * Ladder contact-expression operator binding (power-flow binding)
 * Standard element vocabulary (IEC 61131-3 names; no vendor mnemonics)
+* Execution order of control language bodies within a Program
 
 These questions shall be resolved through specification development and
 documented design decisions.

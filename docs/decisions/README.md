@@ -1,0 +1,25 @@
+# Design Decisions
+
+One file per significant decision: what was decided, why, and what it costs.
+
+| No. | Decision | Status | Date |
+|---|---|---|---|
+| [0001](0001-ladder-text-format.md) | Canonical ladder text format | Accepted | 2026-07-23 |
+| [0002](0002-power-flow-binding.md) | Power-flow binding in ladder expressions | Accepted | 2026-07-23 |
+| [0003](0003-iec-element-names.md) | IEC 61131-3 element names | Accepted; names corrected 2026-12-30 | 2026-07-23 |
+| [0004](0004-one-statement-per-rung.md) | One statement per rung | Accepted | 2026-07-23 |
+| [0005](0005-cpp-compiler.md) | Compiler implemented in C++ | Accepted | 2026-07-23 |
+| [0006](0006-negation-contacts-only.md) | Negation applies to contacts only | Proposed | 2026-12-30 |
+| [0007](0007-function-block-power-flow.md) | Power flow through function blocks | Proposed | 2026-12-30 |
+| [0008](0008-reserved-element-names.md) | Reserved standard-element names | Proposed | 2026-12-30 |
+| [0009](0009-program-body-order.md) | Program bodies run in source order | Proposed | 2026-12-30 |
+
+**Status values:** *Proposed* (reflected in the specification, awaiting
+maintainer acceptance), *Accepted*, *Superseded by NNNN*.
+
+To add a decision, take the next number, copy the headings of an existing record,
+and add a row above. Do not rewrite an accepted decision; supersede it with a new
+record. Corrections are noted in the record with their date.
+
+Records 0001–0005 were carried over from the decision table in `spec/ladder.md`
+and keep their original date.

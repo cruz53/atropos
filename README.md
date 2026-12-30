@@ -95,8 +95,7 @@ IEC 61131-3 languages represent different control problems well.
 
 Atropos does not intend to force every control problem into a single syntax.
 
-Instead, source explicitly identifies the language used by each routine or
-code block.
+Instead, source explicitly identifies the language used by each control body.
 
 A project may contain Ladder Diagram, Structured Text, Function Block Diagram,
 and Sequential Function Chart logic while sharing a common type and variable
@@ -138,6 +137,8 @@ END_SFC
 END_PROGRAM
 ```
 
+Each time the Program runs, its bodies execute once, in the order shown.
+
 This syntax is a draft and should not be interpreted as a stable language
 specification.
 
@@ -160,8 +161,8 @@ RUNG MotorSeal
     (StartPB | MotorRun) & !StopPB -> MotorRun;
 ```
 
-Series is `&`, parallel is `|`, a normally-closed contact is `!`. Contact
-expressions use **power-flow binding**: no operator precedence, strict
+Series is `&` and parallel is `|`. `Var` is a normally-open contact and `!Var`
+is a normally-closed contact. Contact expressions use **power-flow binding**: no operator precedence, strict
 left-to-right reading, exactly as a rung is read on screen — a trailing
 series contact guards everything before it.
 

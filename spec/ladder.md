@@ -1,7 +1,7 @@
 # Atropos Ladder Textual Representation — Working Draft
 
-**Document status:** Working draft toward `spec/ladder.md`
-**Revision:** 0.3 (2026-07-23)
+**Document status:** Working draft
+**Revision:** 0.4 (2026-12-30)
 **Supersedes:** ladder-exploration.md rev 0.1–0.2. The candidate-syntax
 evaluation is complete; this document describes the adopted Atropos ladder
 format. The rejected alternatives (instruction-stream, pure-expression, and
@@ -16,9 +16,15 @@ history.
 |---|----------|----------|
 | D1 | Canonical ladder text format | **Adopted as specified in this document**: expression syntax for contact topology, element syntax for stateful/non-boolean/targeted constructs, joined by `->`. |
 | D2 | Operator binding in contact expressions | **Power-flow binding: no operator precedence, strict left-to-right accumulation** (§4.1). A trailing series contact guards everything before it, matching graphical rung reading. No mandatory parenthesization. No whitespace significance; `;` terminates the rung. |
-| D3 | Element naming | **IEC 61131-3 names** (`TON`, `R_TRIG`, `GT`, `MOV`, coil qualifiers `L`/`U`). Vendor mnemonics are not part of the language. A Logix-mnemonic *import* translator remains a possible future tool. |
+| D3 | Element naming | **IEC 61131-3 names** (`TON`, `R_TRIG`, `GT`, `MOVE`, coil qualifiers `S`/`R`). Vendor mnemonics are not part of the language. A Logix-mnemonic *import* translator remains a possible future tool. |
 | D4 | Rung structure | **One statement per rung** (§4.5). Possible future extensions noted there (`MULTIRUNG` grouping; a shortened, name-optional rung keyword) — recorded, not adopted. |
 | D5 | Implementation language | **C++ from the start, kept for production** (§8). |
+| D6 | Scope of `!` | **Contacts only.** `!` applies to one variable reference, never to a group or an element (§4.7). |
+| D7 | Power flow through function blocks | **Defined power input and power output per block type**, and a defined power input at every position in a rung (§4.6). |
+| D8 | Telling coils, actions, and boolean elements apart | **Reserved standard-element names** (§4.8). |
+
+Each decision is recorded in `docs/decisions/`. D6, D7, and D8 are proposed
+there and reflected here pending acceptance.
 
 Still open, carried to normative `ladder.md`: multiple-coil-write policy
 (§4.3), comparison element form, edge-contact sugar, rung comments,
@@ -56,9 +62,15 @@ in-rung).
    `->` targets, terminated by `;`. Whitespace and line breaks are
    insignificant everywhere; the semicolon ends the rung.
 
-2. **Contact expression.** Series is `&`, parallel is `|`, a
-   normally-closed contact is `!`, grouping is `(...)`. A bare identifier
-   is a normally-open contact.
+2. **Contact expression.** Series is `&`, parallel is `|`, grouping is
+   `(...)`. There are two contacts:
+
+   | Source | Contact | Passes power when |
+   |---|---|---|
+   | `Var` | normally open, `--] [--` | `Var` is TRUE |
+   | `!Var` | normally closed, `--]/[--` | `Var` is FALSE |
+
+   `!` applies to a single variable reference only (§4.7).
 
 3. **Power-flow binding (no precedence).** The expression is read strictly
    left to right, exactly as a rung is read. Each operator combines the
@@ -70,14 +82,15 @@ in-rung).
    parenthesized group. **A parallel branch containing more than one
    element must be parenthesized.** Full treatment in §4.1.
 
-4. **Targets** (right of `->`) are elements: coil `Var`, latching coil
-   `Var(L)`, unlatching coil `Var(U)`, function block invocation
-   `Inst:Type(params)`, and action elements (`MOV(Src, Dst)`-style).
-   Multiple targets stack outputs on one power rail.
+4. **Targets** (right of `->`) are elements: coil `Var`, set coil
+   `Var(S)`, reset coil `Var(R)`, function block invocation
+   `Inst:Type(params)`, and action elements (`MOVE(Src, Dst)`-style).
+   Multiple targets stack outputs on one power rail. Every target receives
+   the same rung power, and targets execute in source order.
 
 5. **Stateful and boolean-valued elements may appear in the series
-   chain.** When reached, they execute; their boolean output (a function
-   block contributes its `Q`) continues power flow. Combined with the
+   chain.** When reached, they execute; their boolean output (for a
+   function block, its power output, §4.6) continues power flow. Combined with the
    no-short-circuit rule (§4.2), an in-rung timer executes every scan
    regardless of upstream contact state — the behavior a timer requires.
 
@@ -100,8 +113,8 @@ Graphical notation:
 --] [--    normally-open contact (examine if closed)
 --]/[--    normally-closed contact (examine if open)
 --( )--    output coil
---(L)--    latching coil (set)
---(U)--    unlatching coil (reset)
+--(S)--    set coil (latch)
+--(R)--    reset coil (unlatch)
 +------+
 | BLOK |   function block / instruction block
 +------+
@@ -219,7 +232,7 @@ RUNG DelayedMotor
 
 The FB invocation is a term in the series chain. When the scan reaches
 this rung, `Timer1` executes with `IN` = power flow at its position; its
-`Q` continues the chain. Per §4.2, `Timer1` executes every scan even while
+`Q` continues the chain (§4.6). Per §4.2, `Timer1` executes every scan even while
 `RunCmd` is false.
 
 Under one-statement-per-rung the split idiom is two named rungs, each
@@ -249,32 +262,32 @@ Edge detection uses the IEC blocks `R_TRIG` (rising) and `F_TRIG`
 (falling) as ordinary in-rung FB instances — no special grammar. A
 contact-level sugar (e.g., `^Var`) remains open (§7).
 
-### R7 — Latch / unlatch pair
+### R7 — Set / reset pair
 
 ```text
     OverTemp                           HeaterFault
-------] [--------------------------------(L)------
+------] [--------------------------------(S)------
 
     ResetPB     OverTemp               HeaterFault
-------] [---------]/[--------------------(U)------
+------] [---------]/[--------------------(R)------
 ```
 
 ```text
 RUNG FaultSet
-    OverTemp -> HeaterFault(L);
+    OverTemp -> HeaterFault(S);
 
 RUNG FaultClear
-    ResetPB & !OverTemp -> HeaterFault(U);
+    ResetPB & !OverTemp -> HeaterFault(R);
 ```
 
-`(L)` sets on true power flow; `(U)` clears on true power flow; neither
+`(S)` sets on true power flow; `(R)` clears on true power flow; neither
 acts on false — aligned to IEC set/reset coil semantics.
 
 ### R8 — Data move (no boolean output at all)
 
 ```text
     CalcDone   +------------------+
-------] [------| MOV              |
+------] [------| MOVE             |
                | Src: FlowTotal   |
                | Dst: HMI_Display |
                +------------------+
@@ -282,12 +295,16 @@ acts on false — aligned to IEC set/reset coil semantics.
 
 ```text
 RUNG PublishTotal
-    CalcDone -> MOV(FlowTotal, HMI_Display);
+    CalcDone -> MOVE(FlowTotal, HMI_Display);
 ```
 
 A non-boolean action is a terminal element: it executes when power flow at
 its `->` is true. It cannot appear in the series chain — nothing flows out
 of it — and the grammar enforces that by construction.
+
+Arguments are source, then destination. IEC 61131-3 defines `MOVE` as a
+function with one input and one result; the ladder action form writes that
+result to the destination argument.
 
 ---
 
@@ -387,9 +404,9 @@ is visible in the diff. Decision deferred to normative `ladder.md`.
 Element vocabulary follows IEC 61131-3: standard function blocks (`TON`,
 `TOF`, `TP`, `CTU`, `CTD`, `CTUD`, `R_TRIG`, `F_TRIG`, `RS`, `SR`),
 standard functions for boolean-valued elements (`GT`, `GE`, `EQ`, `NE`,
-`LE`, `LT`, …), `MOV`-class action elements enumerated against the IEC
-standard function set, and coil qualifiers `(L)`/`(U)` aligned to IEC
-set/reset coil semantics. Vendor mnemonics are not part of the language:
+`LE`, `LT`), the `MOVE` action element, with any later action elements
+enumerated against the IEC standard function set, and coil qualifiers
+`(S)`/`(R)` for the IEC set and reset coils. Vendor mnemonics are not part of the language:
 the concern they addressed was vendor IP exposure, which IEC vocabulary
 resolves while strengthening the conformance path (language.md §2.3). A
 Logix-mnemonic *import* translator for migrating existing programs remains
@@ -435,6 +452,127 @@ cross-references address rungs unambiguously.
 If field experience shows rung-name fatigue, these are the starting
 points; multi-statement rungs under a single plain `RUNG` remain rejected.
 
+### 4.6 Power flow through a rung (D7, proposed)
+
+Every position in a rung has a defined **power input**. This matters most
+for function blocks, whose state depends on it.
+
+**Position rules.**
+
+1. The power input of a rung's contact expression is the left rail, which
+   is always TRUE.
+2. The first term of an expression receives the expression's power input.
+3. In `<so-far> & X`, `X` receives the power output of `<so-far>`.
+4. In `<so-far> | X`, `X` receives the power input of the *enclosing
+   expression*: a parallel branch starts where the structure it spans
+   starts. The result is the OR of the two power outputs.
+5. A parenthesized group passes the power input at its position to the
+   expression inside it.
+6. Every `->` target receives the power output of the whole expression.
+
+**Element rules.** Given power input `P`:
+
+| Element | Power output |
+|---|---|
+| Contact `Var` | `P AND Var` |
+| Contact `!Var` | `P AND NOT Var` |
+| Boolean element, e.g. `GT(a, b)` | `P AND` its result |
+| Function block | its power output pin after it executes with its power input pin set to `P` |
+
+A function block's power output is **not** ANDed with `P`. A `TOF` whose
+input has just gone FALSE still passes power until its time elapses.
+
+**Power pins of the standard function blocks.**
+
+| Type | Power input | Power output | Remaining inputs (parameters) |
+|---|---|---|---|
+| `TON`, `TOF`, `TP` | `IN` | `Q` | `PT` |
+| `R_TRIG`, `F_TRIG` | `CLK` | `Q` | none |
+| `CTU` | `CU` | `Q` | `R`, `PV` |
+| `CTD` | `CD` | `Q` | `LD`, `PV` |
+| `CTUD` | `CU` | `QU` | `CD`, `R`, `LD`, `PV` |
+| `SR` | `S1` | `Q1` | `R` |
+| `RS` | `S` | `Q1` | `R1` |
+
+* Assigning the power input pin in the parameter list is an error; the rung
+  already drives it.
+* Other outputs are read through the instance, for example
+  `PartCount.QD`.
+* An input that is not assigned keeps its value from the previous
+  invocation, or its initial value if it has never been assigned.
+* When a block is a `->` target, its power output is not used by the rung.
+
+```text
+RUNG CountParts
+    PartEye & !Jam -> PartCount:CTUD(CD := RejectEye, R := CountReset, PV := 24);
+
+RUNG CaseFull
+    PartCount.QU -> CaseReady;
+```
+
+**Function blocks in parallel branches.** By rule 4, the position of a
+block decides what drives it:
+
+| Source | `T1.IN` |
+|---|---|
+| `A & T1:TON(PT := T#3s)` | `A` |
+| `A & (B \| T1:TON(PT := T#3s))` | `A` |
+| `A \| (B & T1:TON(PT := T#3s))` | `B` |
+| `A \| T1:TON(PT := T#3s)` | always TRUE (left rail) |
+
+The last form is legal but rarely intended. The compiler should warn when a
+function block's power input is connected directly to the left rail.
+
+Power pins for user-defined Function Blocks depend on the Function Block
+declaration syntax and remain open (§7).
+
+### 4.7 Negation applies to contacts only (D6, proposed)
+
+`!` is the normally-closed contact. It may precede a variable reference
+(`!StopPB`, `!Timer1.Q`) and nothing else. `!(A | B)`, `!GT(a, b)`,
+`!T1:TON(...)`, and `!!A` are errors.
+
+A contact inverts one variable. There is no contact that inverts a group,
+so `!(A | B)` would have no direct drawing, and the renderer would have to
+rewrite the logic to show it. The programmer writes the drawable form
+instead:
+
+| Intent | Write | Drawn as |
+|---|---|---|
+| neither `A` nor `B` | `!A & !B` | two normally-closed contacts in **series** |
+| not both `A` and `B` | `!A \| !B` | two normally-closed contacts in **parallel** |
+| timer not done | `!T1.Q`, in a rung after the one that runs `T1` | one normally-closed contact |
+| not greater than | `LE(a, b)` | the opposite comparison |
+
+For `REAL` operands the opposite comparison is not an exact inverse: if either
+value is NaN, `GT` and `LE` are both FALSE. Where that matters, drive a coil
+from the comparison and use its normally-closed contact.
+
+The diagnostic for a negated group should show the equivalent contact form.
+The renderer shall never rewrite logic to make it drawable.
+
+### 4.8 Reserved standard-element names (D8, proposed)
+
+`HeaterFault(S)` and `MOVE(a, b)` have the same shape: a name followed by
+parentheses. The name decides which one it is:
+
+* An **action name** (`MOVE`) begins an action element. It is valid only as
+  a `->` target.
+* A **boolean element name** (`GT`, `GE`, `EQ`, `LE`, `LT`, `NE`) begins a
+  boolean element. It is valid only in the contact expression.
+* Any other name is a variable reference. As a `->` target it may carry one
+  qualifier, `(S)` or `(R)`.
+
+These names are reserved and shall not be declared as variables, instances,
+or Program Organization Units. `S` and `R` are not reserved: they are
+qualifiers only inside the parentheses after a coil, so a variable or
+parameter may still be named `R`.
+
+The parser can therefore classify every element from the name and the token
+after it, without the symbol table. The limit of this rule is that ladder
+cannot yet call user-defined Functions; adding that requires revisiting it
+(§7).
+
 ---
 
 ## 5. (Reserved)
@@ -446,34 +584,35 @@ in git history.
 ## 6. Draft Grammar (non-normative)
 
 ```ebnf
-routine   = "LADDER" ident { rung } "END_LADDER" ;
+body      = "LADDER" ident { rung } "END_LADDER" ;
 rung      = "RUNG" ident stmt ;
 stmt      = expr target { target } ";" ;
 target    = "->" element ;
 element   = fb_call | action | coil ;
-coil      = ref [ "(" ("L" | "U") ")" ] ;
+coil      = ref [ "(" ("S" | "R") ")" ] ;            (* S, R: not reserved, §4.8 *)
 fb_call   = ident ":" ident "(" [ param { "," param } ] ")" ;
-action    = ident "(" [ arg { "," arg } ] ")" ;      (* MOV etc.; catalog: §7 *)
+action    = action_name "(" arg { "," arg } ")" ;
+action_name = "MOVE" ;                                (* reserved, §4.8 *)
 param     = ident ":=" value ;
+arg       = value ;
 value     = time_lit | number | ref ;
 
 (* power-flow binding: one flat left-associative chain, & and | equal *)
 expr      = term { ("&" | "|") term } ;
-term      = "!" term
+term      = contact
           | "(" expr ")"
           | fb_call
-          | bool_elem
-          | ref ;
-bool_elem = ident "(" [ arg { "," arg } ] ")" ;      (* GT(x, y) etc. *)
-ref       = ident { "." ident } ;
+          | bool_elem ;
+contact   = [ "!" ] ref ;                             (* NO: Var   NC: !Var *)
+bool_elem = bool_name "(" arg "," arg ")" ;
+bool_name = "GT" | "GE" | "EQ" | "LE" | "LT" | "NE" ; (* reserved, §4.8 *)
+ref       = ident { "." ident } ;                     (* first ident not reserved *)
 time_lit  = ("T"|"t") "#" duration ;                 (* T#3s, T#500ms, T#1m30s *)
 ```
 
-Known gaps for normative `ladder.md`: distinguishing `action` vs
-`bool_elem` vs `fb_call` without whole-catalog lookahead (likely a
-semantic rather than syntactic split — the standard-element catalog is in
-the symbol table before parse-tree finalization); rung comments;
-edge-contact sugar; catalog enumeration.
+Known gaps for normative `ladder.md`: lexical rules for `ident`, `number`,
+and `duration`; rung comments; edge-contact sugar; full catalog
+enumeration.
 
 ## 7. Remaining Decisions for Normative `ladder.md`
 
@@ -485,10 +624,15 @@ edge-contact sugar; catalog enumeration.
 4. Rung comment syntax, and whether comments attach to the rung as
    metadata (surviving round-trip to graphics) or remain plain source
    comments.
-5. Action-element catalog scope for v0.1 (minimum viable: `MOV`; then
+5. Action-element catalog scope for v0.1 (minimum viable: `MOVE`; then
    `ADD`/`SUB`-class, or defer all arithmetic to ST).
 6. `MULTIRUNG` and short-form rung keyword (§4.5) — parked unless
    rung-name fatigue materializes.
+7. Where a function block instance is declared: whether `Inst:Type(...)`
+   declares the instance, or names one declared elsewhere and restates its
+   type.
+8. Power pins for user-defined Function Blocks (§4.6).
+9. Calling user-defined Functions from ladder (§4.8).
 
 ## 8. Implementation Note (D5)
 
@@ -500,5 +644,5 @@ the production codebase — a later rewrite would land on the maintainer
 least served by it. Consequence accepted: slower early iteration while
 semantics are fluid, offset by the eight canonical rungs in this document
 serving as the fixed semantic target and the seed of the conformance test
-suite (`tests/conformance/`). This decision and rationale shall be copied
-to `docs/decisions/` when that directory is populated.
+suite (`tests/conformance/`). Recorded as decision 0005 in
+`docs/decisions/`.
