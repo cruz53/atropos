@@ -1,0 +1,22 @@
+# Writes a C++ file with the contents of the runtime files in it.
+# Use: cmake -DROOT=folder -DOUT=file -P embed_runtime.cmake
+set(files LICENSE atropos/arithmetic.h atropos/blocks.h atropos/functions.h atropos/program.h
+    arduino_uno_q/controller.h)
+set(text "// Made by CMake from runtime/.\n#include \"runtime_files.h\"\n\nnamespace atropos {\n\n")
+string(APPEND text "const std::vector<RuntimeFile>& runtimeFiles() {\n")
+string(APPEND text "    static const std::vector<RuntimeFile> files = {\n")
+foreach(file IN LISTS files)
+  file(READ "${ROOT}/${file}" content)
+  string(REPLACE "\r\n" "\n" content "${content}")
+  string(APPEND text "        {\"${file}\", {")
+  string(LENGTH "${content}" length)
+  set(start 0)
+  while(start LESS length)
+    string(SUBSTRING "${content}" ${start} 8000 part)
+    string(APPEND text "R\"~~~(${part})~~~\", ")
+    math(EXPR start "${start} + 8000")
+  endwhile()
+  string(APPEND text "}},\n")
+endforeach()
+string(APPEND text "    };\n    return files;\n}\n\n}  // namespace atropos\n")
+file(WRITE "${OUT}" "${text}")

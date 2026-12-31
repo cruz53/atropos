@@ -26,6 +26,8 @@ struct Power {
     bool isAlways = false;    // Joined to the left rail, or to TRUE.
     bool isInverted = false;  // On while FALSE, like a closed contact. Only for one point.
     std::vector<LivePoint> from;
+    std::vector<LivePoint> needs;      // All of these have to be TRUE as well,
+    std::vector<LivePoint> blockedBy;  // and none of these.
 };
 
 struct Shape {
@@ -55,6 +57,8 @@ struct Shape {
     Role role = Role::Name;
     int signal = -1;  // In a network: which output this wire carries. For tests.
     int power = -1;   // Index into the powers of the item, or -1 if it is never lit.
+    int waiting = -1;  // Lit dimly by this power, while the other one is off.
+    bool isAlert = false;  // Lit in the color of a warning.
     LivePoint live;   // What a text is about, if anything.
     bool showsValue = false;  // The value of 'live' is written after the text.
 };

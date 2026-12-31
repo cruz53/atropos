@@ -256,7 +256,10 @@ bool isOn(const PictureItem& item, int power, const LiveValues& values) {
                                      [&](const LivePoint& point) {
                                          return values.isOn(item.program, point);
                                      });
-    return isAnyOn != source.isInverted;
+    const auto isTrue = [&](const LivePoint& point) { return values.isOn(item.program, point); };
+    return isAnyOn != source.isInverted &&
+           std::all_of(source.needs.begin(), source.needs.end(), isTrue) &&
+           std::none_of(source.blockedBy.begin(), source.blockedBy.end(), isTrue);
 }
 
 std::vector<VariableSpot> variableSpots(const Picture& picture, const MeasureText& measure) {

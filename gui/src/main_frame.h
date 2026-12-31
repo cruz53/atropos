@@ -55,6 +55,7 @@ private:
 
     // Compiler
     void compile();
+    void writeCode(Document& document, const atropos::ProjectSettings& settings);
     // The settings that apply to a document. Adds the number of errors in them.
     atropos::ProjectSettings readSettings(const Document& document, int& errors);
     void showProblems();

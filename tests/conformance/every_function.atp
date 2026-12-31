@@ -1,0 +1,81 @@
+// Every standard function and conversion. The test of generated code needs this to reach
+// all of them.
+
+PROGRAM EveryFunction
+
+VAR
+    X, Y : REAL;
+    P, Q : LREAL;
+    A, B : INT;
+    C, D : DINT;
+    S : SINT;
+    U : USINT;
+    W : UINT;
+    N : UDINT;
+    L : LINT;
+    H : ULINT;
+    G, F : BOOL;
+    T1, T2 : TIME;
+
+    R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12 : REAL;
+    L1, L2, L3, L4, L5, L6 : LREAL;
+    I1, I2, I3, I4, I5, I6, I7 : INT;
+    D1, D2, D3, D4 : DINT;
+    S1 : SINT;
+    U1 : USINT;
+    W1 : UINT;
+    N1, N2 : UDINT;
+    G1, G2 : LINT;
+    H1, H2 : ULINT;
+    B1, B2, B3, B4 : BOOL;
+    T3, T4 : TIME;
+    Runs : DINT;
+END_VAR
+
+ST Reals
+    R1 := SQRT(X);  R2 := LN(X);   R3 := LOG(X);   R4 := EXP(X);
+    R5 := SIN(X);   R6 := COS(X);  R7 := TAN(X);   R8 := ASIN(X);
+    R9 := ACOS(X);  R10 := ATAN(X); R11 := EXPT(X, Y);
+    R12 := MAX(X, Y) - MIN(X, Y) + ABS(X);
+    L1 := SQRT(P);  L2 := EXPT(P, Q); L3 := SIN(P) * COS(Q) / 3.0;
+    L4 := LIMIT(-10.0, P, 10.0);
+    L5 := SEL(G, P + 1.0, Q * 2.0);
+    L6 := P - Q;
+END_ST
+
+ST Whole
+    IF B <> 0 THEN I1 := A MOD B; I2 := A / B; END_IF;
+    IF D <> 0 THEN D1 := C MOD D; D2 := C / D; END_IF;
+    I3 := ABS(A);  I4 := -A;  I5 := MIN(A, B);  I6 := MAX(A, B);
+    I7 := SEL(G, A, B);
+    G1 := L * 3 - C;
+    H1 := H + 1;
+    N2 := N * 2;
+END_ST
+
+ST Conversions
+    S1 := INT_TO_SINT(A);     U1 := INT_TO_USINT(A);   W1 := DINT_TO_UINT(C);
+    N1 := LINT_TO_UDINT(L);   G2 := ULINT_TO_LINT(H);  H2 := REAL_TO_ULINT(X);
+    D3 := LREAL_TO_DINT(P);   D4 := TRUNC(X);
+END_ST
+
+ST Logic
+    B1 := (G OR F) AND NOT (G AND F) XOR (A < B);
+    B2 := X >= Y OR P <= Q AND A <> B;
+    B3 := T1 > T2;
+    B4 := (C = D) OR (U < 200) AND (W >= 7) OR (S > 0);
+    T3 := T1 + T2;
+    T4 := T1 - T2;
+    Runs := Runs + 1;
+END_ST
+
+ST Branches
+    // Conditions that can go wrong, in a row.
+    IF A + 1 > B THEN Runs := Runs + 10;
+    ELSIF C * 2 > D THEN Runs := Runs + 20;
+    ELSIF X / 3.0 > Y THEN Runs := Runs + 30;
+    ELSE Runs := Runs + 40;
+    END_IF;
+END_ST
+
+END_PROGRAM

@@ -112,7 +112,8 @@ struct Block {
 // Where to look up what flows through a part of a drawing.
 struct Probe {
     SourcePos pos;  // Of a ladder element, an FBD statement, or a chart transition.
-    int pin = 0;    // Which output, for an FBD statement.
+    int pin = 0;    // Which output, for an FBD statement. At the position of a chart itself:
+                    // 0 is RESET, 1 is CLEAR, and 2 is HOLD.
     Slot slot = 0;
 };
 

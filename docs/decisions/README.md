@@ -27,6 +27,7 @@ One file per significant decision: what was decided, why, and what it costs.
 | [0021](0021-licenses.md) | GPL for the tools, Apache 2.0 for what goes into a machine | Accepted | 2026-12-30 |
 | [0022](0022-one-common-form.md) | One common form and one runtime for everything that runs a program | Proposed | 2026-12-30 |
 | [0023](0023-modules-by-part-number.md) | I/O modules by part number, device files from the user | Proposed | 2026-12-30 |
+| [0024](0024-generated-code-for-uno-q.md) | Generated C++ runs on the microcontroller of the UNO Q, as a sketch | Proposed | 2026-12-30 |
 
 **Status values:** *Proposed* (reflected in the specification, awaiting
 maintainer acceptance), *Accepted*, *Superseded by NNNN*.

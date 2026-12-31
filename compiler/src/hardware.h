@@ -101,6 +101,7 @@ struct HardwareFile {
 // Targets
 
 // A run of channels with the same abilities: I1 to I8.
+// D0 to D13. If 'last' is less than 'first', the prefix is the whole name of one channel.
 struct ChannelRange {
     const char* prefix;
     int first;

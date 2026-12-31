@@ -315,17 +315,12 @@ Cell Machine::apply(const Node& expression, const Cell& a) {
             return make<T>(function(get<T>(a), get<T>(b)));
         });
     };
+    // A function of real numbers. The checks allow no others.
     const auto ofReal = [&](auto function) {
         return withType(expression.type, [&](auto zero) -> Cell {
             using T = decltype(zero);
-            if constexpr (std::is_floating_point_v<T>) {
-                const T x = get<T>(a);
-                const T y = get<T>(b);
-                return make<T>(runtime::checkedReal<T>(
-                    static_cast<T>(function(x, y)), std::isfinite(x) && std::isfinite(y), context_));
-            } else {
-                return {};
-            }
+            if constexpr (std::is_floating_point_v<T>) return make<T>(function(get<T>(a)));
+            else return {};
         });
     };
 
@@ -358,8 +353,8 @@ Cell Machine::apply(const Node& expression, const Cell& a) {
         case Op::Negate: return calculate([&](auto x, auto) { return runtime::negate(x, context_); });
         case Op::Absolute:
             return calculate([&](auto x, auto) { return runtime::absolute(x, context_); });
-        case Op::Minimum: return calculate([](auto x, auto y) { return y < x ? y : x; });
-        case Op::Maximum: return calculate([](auto x, auto y) { return x < y ? y : x; });
+        case Op::Minimum: return calculate([](auto x, auto y) { return runtime::minimum(x, y); });
+        case Op::Maximum: return calculate([](auto x, auto y) { return runtime::maximum(x, y); });
         case Op::Select: {
             const Cell c = evaluate(*expression.inputs[2]);
             return a.whole != 0 ? c : b;
@@ -373,17 +368,25 @@ Cell Machine::apply(const Node& expression, const Cell& a) {
             });
         case Op::Truncate:
             return make<std::int32_t>(runtime::truncate(get<double>(a), context_));
-        case Op::SquareRoot: return ofReal([](auto x, auto) { return std::sqrt(x); });
-        case Op::Ln: return ofReal([](auto x, auto) { return std::log(x); });
-        case Op::Log: return ofReal([](auto x, auto) { return std::log10(x); });
-        case Op::Exp: return ofReal([](auto x, auto) { return std::exp(x); });
-        case Op::Power: return ofReal([](auto x, auto y) { return std::pow(x, y); });
-        case Op::Sin: return ofReal([](auto x, auto) { return std::sin(x); });
-        case Op::Cos: return ofReal([](auto x, auto) { return std::cos(x); });
-        case Op::Tan: return ofReal([](auto x, auto) { return std::tan(x); });
-        case Op::Asin: return ofReal([](auto x, auto) { return std::asin(x); });
-        case Op::Acos: return ofReal([](auto x, auto) { return std::acos(x); });
-        case Op::Atan: return ofReal([](auto x, auto) { return std::atan(x); });
+        case Op::SquareRoot:
+            return ofReal([&](auto x) { return runtime::squareRoot(x, context_); });
+        case Op::Ln: return ofReal([&](auto x) { return runtime::naturalLog(x, context_); });
+        case Op::Log: return ofReal([&](auto x) { return runtime::decimalLog(x, context_); });
+        case Op::Exp: return ofReal([&](auto x) { return runtime::exponential(x, context_); });
+        case Op::Power:
+            return calculate([&](auto x, auto y) {
+                if constexpr (std::is_floating_point_v<decltype(x)>) {
+                    return runtime::power(x, y, context_);
+                } else {
+                    return x;
+                }
+            });
+        case Op::Sin: return ofReal([&](auto x) { return runtime::sine(x, context_); });
+        case Op::Cos: return ofReal([&](auto x) { return runtime::cosine(x, context_); });
+        case Op::Tan: return ofReal([&](auto x) { return runtime::tangent(x, context_); });
+        case Op::Asin: return ofReal([&](auto x) { return runtime::arcSine(x, context_); });
+        case Op::Acos: return ofReal([&](auto x) { return runtime::arcCosine(x, context_); });
+        case Op::Atan: return ofReal([&](auto x) { return runtime::arcTangent(x, context_); });
     }
     return {};
 }

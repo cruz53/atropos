@@ -38,14 +38,29 @@ required.
 | Move an FBD box | Drag it. **View > Place All Boxes Automatically** puts them all back. |
 | Go to a mistake | Double-click it under **Problems** |
 | Compile | **Compile**, or F7. The result goes to **Log**. |
+| Make code for the controller | Save the hardware file, and press F7 in its tab. See below. |
 | Run a program without hardware | **Simulate**, or F5. See below. |
 | Resize the drawing | Ctrl and the mouse wheel over the drawing |
 | Change settings | **Settings**, or Ctrl+, |
 
 Problems update as you type. A part with a syntax error is not drawn until it is fixed.
 
-Compiling checks the program. It does not build anything for a controller yet, because the
-compiler does not generate code yet.
+Compiling a program checks it. Compiling a hardware file also writes C++ for the
+controller, so far only for the Arduino UNO Q.
+
+## Put it on an Arduino UNO Q
+
+This needs `arduino-cli`, with the board and one library that every sketch for it needs:
+
+```text
+arduino-cli core update-index
+arduino-cli core install arduino:zephyr
+arduino-cli lib install Arduino_RouterBridge
+```
+
+The log then shows the two commands that build and load the code. **The program starts as
+soon as it is loaded**, so check first what the outputs are connected to. The pins take
+3.3 V, not 24 V and not 5 V. `spec/code-generation.md` explains the lights.
 
 ## Simulate
 
@@ -56,6 +71,7 @@ outputs.
 | To | Do this |
 |---|---|
 | See what is on | Look at the drawing: whatever has power is green and thicker |
+| See why a chart does not move | A `RESET`, `CLEAR`, or `HOLD` that keeps it from moving is amber. A transition is bright when it is about to fire, and dim when its condition is TRUE but it has to wait. |
 | Turn a contact on or off | Double-click it. If it follows an input, that input changes. |
 | Change a number | Double-click it in the drawing, or under **Variables** |
 | Hold a value whatever the program does | Right-click it under **Variables** and choose Force |

@@ -61,13 +61,19 @@ public:
         drawn.item.name = chart_.name;
         int y = 4;
         int width = 0;
+        int number = 0;
         for (const auto& [word, condition] :
              {std::pair{"RESET", chart_.reset.get()}, std::pair{"CLEAR", chart_.clear.get()},
               std::pair{"HOLD", chart_.hold.get()}}) {
+            const int pin = number++;
             if (condition == nullptr) continue;
+            interrupts_.push_back({"", chart_.pos, pin});
             const std::string content = std::string(word) + " WHEN " + shorten(toText(*condition));
-            drawn.item.shapes.push_back(text(kMargin + kBoxPadding, y + kLineHeight / 2, content,
-                                             Shape::Align::Left, Shape::Role::Detail));
+            Shape line = lit(text(kMargin + kBoxPadding, y + kLineHeight / 2, content,
+                                  Shape::Align::Left, Shape::Role::Detail),
+                             powers_.of(chart_.pos, pin));
+            line.isAlert = true;
+            drawn.item.shapes.push_back(std::move(line));
             width = std::max(width, measure_(content) + 2 * kMargin + kBoxPadding);
             y += kLineHeight;
         }
@@ -254,6 +260,18 @@ private:
         return main;
     }
 
+    // A transition is only lit when it is about to fire. If its condition is TRUE but it has
+    // to wait for something else, it is dim.
+    int canFire(const SfcTransition& transition) {
+        Power power;
+        power.from.push_back({"", transition.pos, 0});
+        for (const Reference& step : transition.from) {
+            power.needs.push_back({step.name + ".X", {}, 0});
+        }
+        power.blockedBy = interrupts_;
+        return powers_.of(std::move(power));
+    }
+
     // The bar and its label. Returns how far right they reach.
     int drawTransition(int transition, int number, int x, int y, Flow& flow) {
         const SfcTransition& source = chart_.transitions[index(transition)];
@@ -261,7 +279,8 @@ private:
         flow.shapes.push_back(wire(x, y, x, y + 2 * kStepGap));
         flow.shapes.push_back(
             lit(line(Shape::Kind::Bar, x - kBarHalfWidth, bar, x + kBarHalfWidth, bar),
-                powers_.of(source.pos)));
+                canFire(source)));
+        flow.shapes.back().waiting = powers_.of(source.pos);
         const std::string label = (number > 0 ? std::to_string(number) + ". " : "") +
                                   source.name + ": " + shorten(toText(*source.condition));
         const int labelLeft = x + kBarHalfWidth + 6;
@@ -397,6 +416,7 @@ private:
     const MeasureText& measure_;
     const Labels& labels_;
     Powers powers_;
+    std::vector<LivePoint> interrupts_;  // RESET, CLEAR, and HOLD, if they are used.
     std::map<std::string, int> stepIndex_;  // Keyed by upper-case name.
     std::vector<bool> isDrawn_;             // By step.
     std::vector<bool> isTransitionDrawn_;

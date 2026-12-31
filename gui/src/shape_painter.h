@@ -14,6 +14,7 @@ public:
     // How a shape looks while the program is being simulated.
     struct Live {
         bool isLit = false;
+        bool isWaiting = false;  // Lit dimly.
         wxString value;  // Written after a text.
     };
     // 'live' is null for an ordinary drawing.

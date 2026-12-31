@@ -1,0 +1,22 @@
+PROGRAM Press
+
+VAR
+    Start, GuardOK, Run, Alarm, Trip : BOOL;
+    Heat, Speed, Set : REAL;
+    Raw, Steps, Divider : INT := 1;
+    Wait : TON;
+END_VAR
+
+LADDER Logic
+    RUNG Run    (Start | Run) & GuardOK -> Run;
+    RUNG Alarm  GT(Heat, 100.0) & Wait:TON(PT := T#50ms) -> Alarm;
+END_LADDER
+
+ST Math
+    Speed := LIMIT(0.0, Heat / 4.0, 40.0);
+    Set := Heat - 50.0;
+    IF Run THEN Steps := Steps + 1; END_IF;
+    IF Trip THEN Divider := 10 / (Raw - Raw); END_IF;
+END_ST
+
+END_PROGRAM

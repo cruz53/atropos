@@ -10,6 +10,7 @@ inline wxColour panel() { return wxColour(0x2B, 0x2B, 0x2B); }       // Around t
 inline wxColour text() { return wxColour(0xD6, 0xD6, 0xD6); }        // Also wires and symbols.
 inline wxColour dimText() { return wxColour(0x8C, 0x8C, 0x8C); }
 inline wxColour powered() { return wxColour(0x4A, 0xD6, 0x7D); }     // While simulating.
+inline wxColour waiting() { return wxColour(0x4E, 0x8A, 0x63); }     // TRUE, but not in effect.
 inline wxColour unpowered() { return wxColour(0x7C, 0x80, 0x86); }
 inline wxColour activeStep() { return wxColour(0x1E, 0x4A, 0x30); }
 inline wxColour box() { return wxColour(0x2A, 0x2D, 0x31); }         // Inside a function block.

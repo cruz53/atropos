@@ -9,6 +9,7 @@
 
 #include "atropos/arithmetic.h"
 #include "atropos/blocks.h"
+#include "atropos/functions.h"
 #include "ir.h"
 
 namespace atropos {

@@ -259,6 +259,7 @@ void DrawingCanvas::drawItem(wxGCDC& dc, const atropos::PictureItem& item) const
         for (const Shape& shape : item.shapes) {
             ShapePainter::Live live;
             live.isLit = isOn(item, shape.power, live_);
+            live.isWaiting = !live.isLit && isOn(item, shape.waiting, live_);
             // Boxes have a background, so they come first.
             const bool isFirst = shape.kind == Shape::Kind::Box || !live.isLit;
             if (isFirst == isLit) continue;

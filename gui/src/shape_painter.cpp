@@ -42,6 +42,7 @@ void ShapePainter::draw(wxGCDC& dc, const Shape& shape, const Live* live) const 
     // What is on is thicker as well as green, for those who cannot tell the colors apart.
     const bool isLit = live != nullptr && live->isLit;
     const wxColour line = isLit             ? theme::powered()
+                          : live != nullptr && live->isWaiting ? theme::waiting()
                           : live == nullptr ? theme::text()
                                             : theme::unpowered();
     const wxPen thin = makePen(line, isLit ? 2 : 1);
@@ -119,7 +120,8 @@ void ShapePainter::draw(wxGCDC& dc, const Shape& shape, const Live* live) const 
             if (shape.role == Shape::Role::Heading) color = theme::keyword();
             if (shape.role == Shape::Role::RungName) color = theme::dimText();
             if (shape.role == Shape::Role::Error) color = theme::error();
-            dc.SetFont(isBold ? boldFont_ : font_);
+            if (isLit && shape.isAlert) color = theme::warning();
+            dc.SetFont(isBold || (isLit && shape.isAlert) ? boldFont_ : font_);
             dc.SetTextForeground(color);
             const wxString content = wxString::FromUTF8(shape.text.c_str());
             const wxSize size = dc.GetTextExtent(content);

@@ -79,11 +79,14 @@ private:
 // The powers of one item. Each function returns an index.
 class Powers {
 public:
-    int always() { return add({true, false, {}}); }
+    int always() { return add({true, false, {}, {}, {}}); }
     int of(const std::string& variable, bool isInverted = false) {
-        return add({false, isInverted, {{variable, {}, 0}}});
+        return add({false, isInverted, {{variable, {}, 0}}, {}, {}});
     }
-    int of(SourcePos pos, int pin = 0) { return add({false, false, {{"", pos, pin}}}); }
+    int of(SourcePos pos, int pin = 0) {
+        return add({false, false, {{"", pos, pin}}, {}, {}});
+    }
+    int of(Power power) { return add(std::move(power)); }
     int anyOf(const std::vector<int>& powers);
     std::vector<Power> take() { return std::move(list_); }
 

@@ -424,8 +424,8 @@ Atropos is currently at the beginning of specification and architecture
 development.
 
 There is no production compiler or runtime. The first part of the compiler parses
-and checks all four languages. Programs run in a simulator, but not on a controller,
-because the compiler does not generate code yet.
+and checks all four languages. Programs run in a simulator, and the compiler writes C++
+for a first controller, the Arduino UNO Q. **That code has not run on a real board yet.**
 See [compiler/README.md](compiler/README.md) to build it.
 
 A desktop application shows the text and its drawing side by side, and simulates
@@ -450,7 +450,8 @@ The immediate priorities are:
 9. Build the first parser and semantic analysis prototype. *(working)*
 10. Execute a minimal mixed-language control application in simulation.
     *(working; see `spec/simulation.md`)*
-11. Generate C++ for a first controller.
+11. Generate C++ for a first controller. *(written; not yet tried on a board, see
+    `spec/code-generation.md`)*
 
 The project is intentionally beginning with specification work before
 implementation.

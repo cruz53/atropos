@@ -337,6 +337,45 @@ LiveValues valuesOf(const Simulation& simulation) {
             }};
 }
 
+// What a chart shows while RESET holds it: the reason is lit, and the way on is not, even
+// though its condition is TRUE.
+void testLiveChart() {
+    Diagnostics diagnostics;
+    const SourceFile file = analyze(
+        "PROGRAM P\nVAR Go, Healthy : BOOL; END_VAR\n"
+        "SFC Chart RESET WHEN !Healthy\n  STEP A INITIAL END_STEP\n  STEP B END_STEP\n"
+        "  TRANSITION First FROM A TO B WHEN Go;\n  TRANSITION Back FROM B TO A WHEN !Go;\n"
+        "END_SFC\nEND_PROGRAM\n",
+        diagnostics);
+    Simulation simulation({&file}, nullptr, {});
+    const Picture picture = drawPicture(file, measure, 600, {}, true);
+    const LiveValues values = valuesOf(simulation);
+    // For RESET and then each transition: on, waiting, or off.
+    const auto state = [&] {
+        std::string text;
+        for (const PictureItem& item : picture.items) {
+            for (const Shape& shape : item.shapes) {
+                if (!shape.isAlert && shape.kind != Shape::Kind::Bar) continue;
+                text += isOn(item, shape.power, values)     ? "on "
+                        : isOn(item, shape.waiting, values) ? "waiting "
+                                                            : "off ";
+            }
+        }
+        return text;
+    };
+    simulation.setText(simulation.find("P", "Go"), "TRUE");
+    simulation.scan();
+    expectEqual("a chart held by RESET", state(), "on waiting off ");
+    simulation.setText(simulation.find("P", "Healthy"), "TRUE");
+    simulation.setText(simulation.find("P", "Go"), "FALSE");
+    simulation.scan();
+    expectEqual("a chart that waits", state(), "off off waiting ");
+    simulation.setText(simulation.find("P", "Go"), "TRUE");
+    expectEqual("before it moves", state(), "off off waiting ");
+    simulation.scan();
+    expectEqual("after it moved", state(), "off waiting off ");
+}
+
 // The same rung in the simulator. Its live drawing has to agree with the wires as they are
 // drawn: whatever is lit is connected to the left rail through closed contacts.
 std::string runCircuit(const SourceFile& file, const PictureItem& picture, const Inputs& inputs,
@@ -1083,6 +1122,7 @@ int main(int argc, char** argv) {
     testDrops(argv[1]);
     testHardware(argv[1]);
     testSimulation(argv[1]);
+    testLiveChart();
     std::cout << passed << " passed, " << failures << " failed\n";
     return failures == 0 ? 0 : 1;
 }

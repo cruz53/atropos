@@ -260,8 +260,8 @@ None of this is a safety function.
 |---|---|---|
 | `SIMULATOR` | None. It is for a project without hardware; every other target can be simulated as well (`simulation.md`). | `I1`–`I32`, `Q1`–`Q32`, `AI1`–`AI8`, `AQ1`–`AQ8` |
 | `ARDUINO_OPTA` | Arduino Opta | `I1`–`I8` (digital, or 0 to 10 V), relays `Q1`–`Q4` |
-| `ARDUINO_UNO_Q` | Arduino UNO Q | `D0`–`D13`, `A0`–`A5`; 3.3 V pins |
-| `ARDUINO_VENTUNO_Q` | Arduino VENTUNO Q | `D0`–`D13`, `A0`–`A5`; 3.3 V pins |
+| `ARDUINO_UNO_Q` | Arduino UNO Q | `D0`–`D13`, `A0`–`A5`; 3.3 V pins; `LED3_R`, `LED3_G`, `LED3_B` on the board |
+| `ARDUINO_VENTUNO_Q` | Arduino VENTUNO Q | `D0`–`D13`, `A0`–`A5`; 3.3 V pins; `LED3_R`, `LED3_G`, `LED3_B` on the board |
 | `REVOLUTION_PI` | Revolution Pi | Modules |
 | `WEIDMULLER_UC20` | Weidmüller u-control with u-OS | Modules |
 | `WAGO_CC100` | WAGO Compact Controller 100 | `I1`–`I8`, `Q1`–`Q4`, `AI1`–`AI2`, `AQ1`–`AQ2`, `RTD1`–`RTD2`; no modules |
@@ -274,12 +274,13 @@ someone has checked it and removed the `//`.
 
 ### 6.1 How Programs Reach Them
 
-The compiler will turn a project into C++. A small runtime for each kind of controller
-adds the clock, the scan, and the I/O, and the open compiler for that controller builds
-the result. One generator then serves every target, so that they all behave the same.
+The compiler turns a project into C++ (`code-generation.md`). A small runtime for each
+kind of controller adds the clock, the scan, and the I/O, and the open compiler for that
+controller builds the result. One generator serves every target, so that they all behave
+the same.
 
-The simulator comes first, because every later target can be compared with it. The hardware
-at hand comes next: a Weidmüller u-control and an Arduino with a Qualcomm processor.
+The simulator came first, because every other target can be compared with it. The Arduino
+UNO Q is the first real controller. A Weidmüller u-control UC20-M4000 comes next.
 
 ### 6.2 Arduino UNO Q and VENTUNO Q
 

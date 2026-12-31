@@ -746,6 +746,10 @@ private:
         const Slot reset = condition(body.reset);
         const Slot clear = condition(body.clear);
         const Slot hold = condition(body.hold);
+        // The drawing shows which of them is keeping the chart from moving.
+        probe(pos, 0, reset);
+        probe(pos, 1, clear);
+        probe(pos, 2, hold);
         const Slot isResetting = hidden();
         to.push_back(store(isResetting, either(load(reset), load(clear)), pos));
         const Slot isRunning = hidden();

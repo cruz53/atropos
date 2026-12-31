@@ -2,8 +2,7 @@
 
 This is the front end. It reads `.atp` source in Ladder Diagram, Structured Text,
 Function Block Diagram, and Sequential Function Chart, reports mistakes, and can
-print the syntax tree. It does not generate code yet. The simulator, in `engine/`, runs
-programs.
+print the syntax tree. The simulator and the C++ generator are in `engine/`.
 
 ## Build
 
@@ -34,6 +33,8 @@ atroposc check FILE    report errors and warnings
 atroposc ast FILE      print the syntax tree as JSON
 atroposc hardware TARGET FOLDER
                        print a hardware file for the programs in a folder
+atroposc build FILE.hardware
+                       write C++ for the controller, and print the folder it is in
 ```
 
 The program is `build/atroposc`, or `build\atroposc.exe` on Windows.
@@ -78,6 +79,7 @@ one. `settings` reads and changes
 | `lower` | Turns the tree into it |
 | `machine` | Runs it, one scan at a time |
 | `simulation` | A whole project: the task, the I/O, and the values to watch |
+| `generate` | Writes it as C++ instead (`spec/code-generation.md`) |
 
 ## Not supported yet
 
@@ -115,3 +117,8 @@ To test how something runs, add a file to `tests/simulation/`, with lines such a
 ```
 
 `tests/test_simulation.cpp` lists all the commands.
+
+Every program in `tests/simulation/` and `tests/conformance/` is also made into C++ and
+compared with the simulator. That is the second test that `ctest` runs. The test itself is
+one C++ file, `build/code_test/code_test.cpp`, so it can be compiled for another processor
+and run there too.

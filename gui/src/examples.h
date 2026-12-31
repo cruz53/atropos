@@ -84,7 +84,8 @@ END_PROGRAM
     {"Sequential Function Chart", R"(PROGRAM Main
 
 VAR
-    StartPB, Fault, EStopOK, HighLevel, LowLevel : BOOL;
+    StartPB, Fault, HighLevel, LowLevel : BOOL;
+    EStopOK : BOOL := TRUE;    // FALSE when it is pressed or a wire is broken.
     ReadyLight, FillValve, Mixer, DrainValve : BOOL;
     BatchCount : INT;
 END_VAR

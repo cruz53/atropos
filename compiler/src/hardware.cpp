@@ -20,10 +20,17 @@ const std::vector<HardwareTarget>& hardwareTargets() {
     // Prefix, first, last, then: digital in, digital out, analog in, analog out.
     static const std::vector<ChannelRange> kUnoPins = {
         {"D", 0, 13, true, true, false, false},
-        {"A", 0, 5, true, true, true, false},
+        {"A", 0, 1, true, true, true, true},
+        {"A", 2, 5, true, true, true, false},
+        {"LED3_R", 0, -1, false, true, false, false},
+        {"LED3_G", 0, -1, false, true, false, false},
+        {"LED3_B", 0, -1, false, true, false, false},
     };
     static const char* const kUnoNotes =
-        "D0 to D13 are digital pins, and A0 to A5 can also be analog inputs.\n"
+        "D0 to D13 are digital pins, and A0 to A5 can also be analog inputs, 0 to 3.3 V.\n"
+        "A0 and A1 can be analog outputs instead. LED3_R, LED3_G, and LED3_B are the red, green,\n"
+        "and blue of the light marked 3 on the board, so a program can be tried without any\n"
+        "wiring. Light 4 shows whether the program runs.\n"
         "These are 3.3 V pins on a circuit board, not PLC terminals. 24 V will destroy them:\n"
         "use interface modules. A0 and A1 do not tolerate 5 V either.";
     static const std::vector<HardwareTarget> table = {
@@ -667,13 +674,14 @@ private:
             const std::string prefix = range.prefix;
             if (name.compare(0, prefix.size(), prefix) != 0) continue;
             const std::string digits = name.substr(prefix.size());
-            if (digits.empty() || digits.size() > 3 ||
-                digits.find_first_not_of("0123456789") != std::string::npos ||
-                (digits.size() > 1 && digits[0] == '0')) {
-                continue;
-            }
+            const bool isSingle = range.last < range.first;
+            if (isSingle && !digits.empty()) continue;
+            const bool isNumber = !digits.empty() && digits.size() <= 3 &&
+                                  digits.find_first_not_of("0123456789") == std::string::npos &&
+                                  (digits.size() == 1 || digits[0] != '0');
+            if (!isSingle && !isNumber) continue;
             const int number = std::atoi(digits.c_str());
-            if (number < range.first || number > range.last) continue;
+            if (!isSingle && (number < range.first || number > range.last)) continue;
             Channel channel;
             channel.name = "Local." + name;
             channel.canRead = range.digitalIn || range.analogIn;
@@ -687,8 +695,10 @@ private:
         }
         std::vector<std::string> names;
         for (const ChannelRange& range : target_->channels) {
-            names.push_back(range.prefix + std::to_string(range.first) + " to " + range.prefix +
-                            std::to_string(range.last));
+            names.push_back(range.last < range.first
+                                ? std::string(range.prefix)
+                                : range.prefix + std::to_string(range.first) + " to " +
+                                      range.prefix + std::to_string(range.last));
         }
         error(link.channel.pos, "ATP0707",
               names.empty() ? std::string(target_->title) +
@@ -876,6 +886,7 @@ class ChannelPicker {
 public:
     explicit ChannelPicker(const HardwareTarget& target) {
         const auto add = [this](const std::string& owner, const ChannelRange& range) {
+            if (range.last < range.first) free_.push_back({owner + "." + range.prefix, range});
             for (int i = range.first; i <= range.last; ++i) {
                 free_.push_back({owner + "." + range.prefix + std::to_string(i), range});
             }

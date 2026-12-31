@@ -34,25 +34,25 @@ double toReal(const ir::Cell& cell, ElementaryType type) {
 }
 
 template <typename T>
-std::int64_t roundTo(double value, runtime::Context& context) {
-    return static_cast<std::int64_t>(runtime::convert<T>(value, context));
+std::int64_t roundTo(double value) {
+    return static_cast<std::int64_t>(runtime::signal<T>(value));
 }
 
-ir::Cell fromReal(double value, ElementaryType type, runtime::Context& context) {
+ir::Cell fromReal(double value, ElementaryType type) {
     ir::Cell cell;
     switch (type) {
         case ElementaryType::Real:
             cell.real = static_cast<double>(static_cast<float>(value));
             break;
         case ElementaryType::Lreal: cell.real = value; break;
-        case ElementaryType::Sint: cell.whole = roundTo<std::int8_t>(value, context); break;
-        case ElementaryType::Int: cell.whole = roundTo<std::int16_t>(value, context); break;
-        case ElementaryType::Dint: cell.whole = roundTo<std::int32_t>(value, context); break;
-        case ElementaryType::Usint: cell.whole = roundTo<std::uint8_t>(value, context); break;
-        case ElementaryType::Uint: cell.whole = roundTo<std::uint16_t>(value, context); break;
-        case ElementaryType::Udint: cell.whole = roundTo<std::uint32_t>(value, context); break;
-        case ElementaryType::Ulint: cell.whole = roundTo<std::uint64_t>(value, context); break;
-        default: cell.whole = roundTo<std::int64_t>(value, context); break;
+        case ElementaryType::Sint: cell.whole = roundTo<std::int8_t>(value); break;
+        case ElementaryType::Int: cell.whole = roundTo<std::int16_t>(value); break;
+        case ElementaryType::Dint: cell.whole = roundTo<std::int32_t>(value); break;
+        case ElementaryType::Usint: cell.whole = roundTo<std::uint8_t>(value); break;
+        case ElementaryType::Uint: cell.whole = roundTo<std::uint16_t>(value); break;
+        case ElementaryType::Udint: cell.whole = roundTo<std::uint32_t>(value); break;
+        case ElementaryType::Ulint: cell.whole = roundTo<std::uint64_t>(value); break;
+        default: cell.whole = roundTo<std::int64_t>(value); break;
     }
     return cell;
 }
@@ -298,13 +298,10 @@ ir::Cell Simulation::carry(const Link& link, ir::Cell value) {
         const auto number = [](const NumberLiteral& literal) {
             return cellOf(literal, ElementaryType::Lreal).real;
         };
-        const double low = number(scale.fromLow);
-        const double part = (amount - low) / (number(scale.fromHigh) - low);
-        amount = number(scale.toLow) + part * (number(scale.toHigh) - number(scale.toLow));
+        amount = runtime::scaled(amount, number(scale.fromLow), number(scale.fromHigh),
+                                 number(scale.toLow), number(scale.toHigh));
     }
-    runtime::Context context;
-    context.overflow = runtime::Overflow::Hold;  // A signal cannot wrap around.
-    return fromReal(amount, to, context);
+    return fromReal(amount, to);
 }
 
 // ---------------------------------------------------------------------------

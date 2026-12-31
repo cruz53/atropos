@@ -12,6 +12,7 @@
 #include "command_drop.h"
 #include "examples.h"
 #include "files.h"
+#include "generate.h"
 #include "frontend.h"
 #include "settings.h"
 #include "settings_dialog.h"
@@ -521,12 +522,48 @@ void MainFrame::compile() {
     if (errors > 0) {
         log(wxString::Format("Compile failed: %s (%ld ms)", totals, elapsed));
     } else {
-        log(wxString::Format("Source is valid: %s (%ld ms). No program was built: code "
-                             "generation is not available yet. Press F5 to simulate it.",
-                             totals, elapsed));
+        log(wxString::Format("Source is valid: %s (%ld ms).", totals, elapsed));
+        if (document.isHardware()) {
+            writeCode(document, settings);
+        } else {
+            log("  To make code for a controller, compile the hardware file. F5 simulates.");
+        }
     }
     output_->SetSelection(1);
     document.editor().SetFocus();  // On Windows, choosing a tab takes the focus with it.
+}
+
+// Makes the C++ for the controller, and says how to put it on the board.
+void MainFrame::writeCode(Document& document, const atropos::ProjectSettings& settings) {
+    if (document.folder().empty()) {
+        log("  Save the hardware file to make code. It goes in a folder beside it.");
+        return;
+    }
+    const atropos::ProjectPrograms project = readPrograms(document.folder());
+    atropos::Diagnostics ignored;  // The tab already has them.
+    const atropos::HardwareFile hardware =
+        atropos::analyzeHardware(document.editor().source(), &project.programs, ignored);
+    std::vector<const atropos::SourceFile*> files;
+    for (const auto& source : project.sources) files.push_back(&source.file);
+    const atropos::GeneratedProject code = atropos::generateProject(files, hardware, settings);
+    for (const auto& problem : code.problems) {
+        log(wxString::Format("  No code was made. Line %d: ", problem.pos.line) +
+            wxString::FromUTF8(problem.message.c_str()) + ".");
+    }
+    if (!code.problems.empty()) return;
+    std::string folder;
+    const std::string problem =
+        atropos::writeProject(code, document.folder().utf8_string(), folder);
+    if (!problem.empty()) {
+        log("  No code was made: " + wxString::FromUTF8(problem.c_str()) + ".");
+        return;
+    }
+    const wxString path = "\"" + wxString::FromUTF8(folder.c_str()) + "\"";
+    log("  The code is in " + path);
+    log("  To build it:    arduino-cli compile " + path);
+    log("  To load it:     arduino-cli upload -p PORT " + path);
+    log("  Loading it starts it, and its outputs can move something. arduino-cli board list "
+        "shows the PORT.");
 }
 
 atropos::ProjectSettings MainFrame::readSettings(const Document& document, int& errors) {

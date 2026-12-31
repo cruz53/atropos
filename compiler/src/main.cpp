@@ -3,11 +3,13 @@
 //   atroposc check FILE   report errors and warnings
 //   atroposc ast FILE     print the syntax tree as JSON
 //   atroposc hardware TARGET FOLDER   print a hardware file for the programs in a folder
+//   atroposc build FILE   write C++ for the controller of a hardware file
 //
 // Settings come from the nearest atropos.project file, in the folder of FILE or above.
 //
 // Exit code: 0 success (warnings allowed), 1 errors in the source or the settings,
 // 2 bad command line or unreadable file.
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -15,6 +17,7 @@
 
 #include "ast_json.h"
 #include "frontend.h"
+#include "generate.h"
 #include "hardware.h"
 #include "project.h"
 #include "settings.h"
@@ -55,13 +58,18 @@ int printTemplate(const std::string& targetName, const std::string& folder) {
     return 0;
 }
 
-// Checks a hardware file against the programs beside it. Returns false if one of them
-// has errors.
-bool checkHardware(const std::string& fileName, const std::string& source,
-                   atropos::Diagnostics& diagnostics) {
-    const atropos::ProjectPrograms project =
-        atropos::readProjectPrograms(atropos::folderOf(fileName));
-    atropos::analyzeHardware(source, &project.programs, diagnostics);
+// A hardware file with the programs beside it.
+struct Project {
+    atropos::HardwareFile hardware;
+    atropos::ProjectPrograms programs;
+};
+
+// Returns false if one of the programs has errors.
+bool readProject(const std::string& fileName, const std::string& source, Project& result,
+                 atropos::Diagnostics& diagnostics) {
+    result.programs = atropos::readProjectPrograms(atropos::folderOf(fileName));
+    const atropos::ProjectPrograms& project = result.programs;
+    result.hardware = atropos::analyzeHardware(source, &project.programs, diagnostics);
     for (const auto& problem : project.problems) {
         std::cerr << "atroposc: check " << problem.fileName << " first: " << problem.message
                   << "\n";
@@ -69,15 +77,38 @@ bool checkHardware(const std::string& fileName, const std::string& source,
     return project.problems.empty();
 }
 
+// Writes the code to a folder named "generated" beside the hardware file.
+int writeCode(const std::string& fileName, const Project& project,
+              const atropos::ProjectSettings& settings) {
+    std::vector<const atropos::SourceFile*> files;
+    for (const auto& source : project.programs.sources) files.push_back(&source.file);
+    const atropos::GeneratedProject code =
+        atropos::generateProject(files, project.hardware, settings);
+    for (const auto& problem : code.problems) {
+        std::cerr << fileName << ":" << problem.pos.line << ":" << problem.pos.column
+                  << ": error: " << problem.message << "\n";
+    }
+    if (!code.problems.empty()) return 1;
+    std::string folder;
+    const std::string problem = atropos::writeProject(code, atropos::folderOf(fileName), folder);
+    if (!problem.empty()) {
+        std::cerr << "atroposc: " << problem << "\n";
+        return 2;
+    }
+    std::cout << folder << "\n";
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     if (argc == 4 && std::string(argv[1]) == "hardware") return printTemplate(argv[2], argv[3]);
     const std::string command = argc == 3 ? argv[1] : "";
-    if (command != "check" && command != "ast") {
+    if (command != "check" && command != "ast" && command != "build") {
         std::cerr << "usage: atroposc check FILE\n"
                      "       atroposc ast FILE\n"
-                     "       atroposc hardware TARGET FOLDER\n";
+                     "       atroposc hardware TARGET FOLDER\n"
+                     "       atroposc build FILE.hardware\n";
         return 2;
     }
 
@@ -86,11 +117,12 @@ int main(int argc, char** argv) {
     if (!readFile(fileName, source)) return 2;
 
     atropos::Diagnostics settingsDiagnostics;
+    atropos::ProjectSettings projectSettings;
     const std::string projectFile = atropos::findProjectFile(fileName);
     if (!projectFile.empty()) {
         std::string settings;
         if (!readFile(projectFile, settings)) return 2;
-        atropos::parseSettings(settings, settingsDiagnostics);
+        projectSettings = atropos::parseSettings(settings, settingsDiagnostics);
         print(projectFile, settingsDiagnostics);
     }
 
@@ -100,9 +132,14 @@ int main(int argc, char** argv) {
         std::cerr << "atroposc: a hardware file has no syntax tree to print\n";
         return 2;
     }
+    if (!isHardware && command == "build") {
+        std::cerr << "atroposc: build needs a hardware file, which says what the controller is\n";
+        return 2;
+    }
     atropos::SourceFile file;
+    Project project;
     if (isHardware) {
-        if (!checkHardware(fileName, source, diagnostics)) return 1;
+        if (!readProject(fileName, source, project, diagnostics)) return 1;
     } else {
         file = atropos::analyze(source, diagnostics);
     }
@@ -114,5 +151,6 @@ int main(int argc, char** argv) {
         return 1;
     }
     if (command == "ast") std::cout << atropos::toJson(file);
+    if (command == "build") return writeCode(fileName, project, projectSettings);
     return 0;
 }
