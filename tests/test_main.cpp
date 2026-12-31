@@ -52,8 +52,12 @@ Marks expectedMarks(const std::string& source) {
     std::istringstream lines(source);
     std::string line;
     for (int number = 1; std::getline(lines, line); ++number) {
-        const std::size_t at = line.find("//! ATP");
-        if (at != std::string::npos) marks.emplace_back(number, line.substr(at + 4, 7));
+        // A line may carry several IDs: //! ATP0404 ATP0411
+        std::size_t at = line.find("//!");
+        while (at != std::string::npos && (at = line.find("ATP", at)) != std::string::npos) {
+            marks.emplace_back(number, line.substr(at, 7));
+            at += 7;
+        }
     }
     return marks;
 }
@@ -86,7 +90,8 @@ void testFiles(const std::filesystem::path& root) {
 // Structure tests
 
 std::string inRung(const std::string& text) {
-    return "PROGRAM P LADDER L RUNG R1 " + text + " END_LADDER END_PROGRAM";
+    return "PROGRAM P VAR A, B, C, D, X, Auto, S1, S2, Man, Ovr, Fault : BOOL; T1 : TON; END_VAR "
+           "LADDER L RUNG R1 " + text + " END_LADDER END_PROGRAM";
 }
 
 std::string tree(const Expression& expression) {
@@ -129,7 +134,7 @@ void testTrees() {
     // Extra parentheses change nothing.
     testTree("((A)) & (B)", "(& A B)");
     // Keywords and standard names ignore case.
-    testTree("gt(a, 1) & t1:ton(pt := t#1S)", "(& GT t1:TON)");
+    testTree("gt(t1.et, t#1ms) & t1:ton(pt := t#1S)", "(& GT t1:TON)");
     testTree("A & T1:TON(PT := T#1s) & !T1.Q", "(& (& A T1:TON) !T1.Q)");
 }
 
@@ -167,7 +172,7 @@ void testLexical() {
     testTime("T#5", "ATP0103");
     testTime("T#", "ATP0103");
 
-    const std::string lf = "PROGRAM P\nLADDER L\nRUNG R1\n  A -> X;\nEND_LADDER\nEND_PROGRAM\n";
+    const std::string lf = "PROGRAM P\nVAR\n  A, X : BOOL;\nEND_VAR\nLADDER L\nRUNG R1\n  A -> X;\nEND_LADDER\nEND_PROGRAM\n";
     std::string crlf;
     for (char c : lf) crlf += c == '\n' ? std::string("\r\n") : std::string(1, c);
     Diagnostics diagnostics;
@@ -182,6 +187,23 @@ void testLexical() {
     analyze("(* \xC3\xA9 *) @", columns);
     expectEqual("column after a two-byte character",
                 format("f", columns.sorted().at(0)).substr(0, 6), "f:1:9:");
+}
+
+// ---------------------------------------------------------------------------
+// Messages where the hint is the point
+
+void testMessage(const std::string& text, const std::string& expected) {
+    Diagnostics diagnostics;
+    analyze(inRung(text), diagnostics);
+    expectEqual(text, diagnostics.sorted().empty() ? "" : diagnostics.sorted().front().message,
+                expected);
+}
+
+void testMessages() {
+    testMessage("Atuo -> X;", "'Atuo' is not declared; did you mean 'Auto'?");
+    testMessage("Falt -> X;", "'Falt' is not declared; did you mean 'Fault'?");
+    testMessage("Conveyor -> X;", "'Conveyor' is not declared");
+    testMessage("T1 -> X;", "a contact needs a BOOL, but 'T1' is a TON; did you mean 'T1.Q'?");
 }
 
 // ---------------------------------------------------------------------------
@@ -200,6 +222,7 @@ void testDamagedInput() {
     testId("unclosed comment", "PROGRAM P (* never closed", "ATP0102");
     testId("missing END_PROGRAM", "PROGRAM P", "ATP0203");
     testId("missing END_LADDER", "PROGRAM P LADDER L END_PROGRAM", "ATP0203");
+    testId("missing END_VAR", "PROGRAM P VAR A : BOOL; LADDER L END_LADDER END_PROGRAM", "ATP0203");
     testId("missing END_ST", "PROGRAM P ST S x := 1;", "ATP0203");
     testId("deep nesting", inRung(std::string(100000, '(')), "ATP0209");
     std::string longRung = "A";
@@ -207,8 +230,8 @@ void testDamagedInput() {
     testId("very long rung", inRung(longRung + " -> X;"), "ATP0209");
     testId("empty file", "", "none");
 
-    std::string atLimit = "A0";  // 999 contacts and a coil: the most allowed.
-    for (int i = 1; i < 999; ++i) atLimit += (i % 2 ? " & A" : " | A") + std::to_string(i);
+    std::string atLimit = "A";  // 999 contacts and a coil: the most allowed.
+    for (int i = 1; i < 999; ++i) atLimit += i % 2 ? " & B" : " | C";
     testId("longest legal rung", inRung(atLimit + " -> X;"), "none");
     std::string nested = "A";
     for (int i = 0; i < 100; ++i) nested = "B & (" + nested + ")";
@@ -228,6 +251,7 @@ int main(int argc, char** argv) {
     testFiles(argv[1]);
     testTrees();
     testLexical();
+    testMessages();
     testDamagedInput();
     std::cout << passed << " passed, " << failures << " failed\n";
     return failures == 0 ? 0 : 1;

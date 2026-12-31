@@ -4,18 +4,46 @@
 
 namespace atropos {
 
+namespace {
+
+const Pin* findIn(const std::vector<Pin>& pins, std::string_view name) {
+    for (const Pin& pin : pins) {
+        if (sameName(pin.name, name)) return &pin;
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+const Pin* StandardFunctionBlock::findParameter(std::string_view name) const {
+    return findIn(parameters, name);
+}
+
+const Pin* StandardFunctionBlock::findPin(std::string_view name) const {
+    if (sameName(powerInput.name, name)) return &powerInput;
+    if (const Pin* pin = findIn(parameters, name)) return pin;
+    return findIn(outputs, name);
+}
+
 const StandardFunctionBlock* findStandardFunctionBlock(std::string_view type) {
+    constexpr auto Bool = ElementaryType::Bool;
+    constexpr auto Int = ElementaryType::Int;
+    constexpr auto Time = ElementaryType::Time;
+    // Type, power input, other inputs, outputs.
     static const std::vector<StandardFunctionBlock> table = {
-        {"TON", "IN", "Q", {"PT"}},
-        {"TOF", "IN", "Q", {"PT"}},
-        {"TP", "IN", "Q", {"PT"}},
-        {"R_TRIG", "CLK", "Q", {}},
-        {"F_TRIG", "CLK", "Q", {}},
-        {"CTU", "CU", "Q", {"R", "PV"}},
-        {"CTD", "CD", "Q", {"LD", "PV"}},
-        {"CTUD", "CU", "QU", {"CD", "R", "LD", "PV"}},
-        {"SR", "S1", "Q1", {"R"}},
-        {"RS", "S", "Q1", {"R1"}},
+        {"TON", {"IN", Bool}, {{"PT", Time}}, {{"Q", Bool}, {"ET", Time}}},
+        {"TOF", {"IN", Bool}, {{"PT", Time}}, {{"Q", Bool}, {"ET", Time}}},
+        {"TP", {"IN", Bool}, {{"PT", Time}}, {{"Q", Bool}, {"ET", Time}}},
+        {"R_TRIG", {"CLK", Bool}, {}, {{"Q", Bool}}},
+        {"F_TRIG", {"CLK", Bool}, {}, {{"Q", Bool}}},
+        {"CTU", {"CU", Bool}, {{"R", Bool}, {"PV", Int}}, {{"Q", Bool}, {"CV", Int}}},
+        {"CTD", {"CD", Bool}, {{"LD", Bool}, {"PV", Int}}, {{"Q", Bool}, {"CV", Int}}},
+        {"CTUD",
+         {"CU", Bool},
+         {{"CD", Bool}, {"R", Bool}, {"LD", Bool}, {"PV", Int}},
+         {{"QU", Bool}, {"QD", Bool}, {"CV", Int}}},
+        {"SR", {"S1", Bool}, {{"R", Bool}}, {{"Q1", Bool}}},
+        {"RS", {"S", Bool}, {{"R1", Bool}}, {{"Q1", Bool}}},
     };
     for (const StandardFunctionBlock& block : table) {
         if (sameName(block.type, type)) return &block;

@@ -22,7 +22,8 @@ const std::map<std::string, TokenKind>& keywords() {
     static const std::map<std::string, TokenKind> table = {
         {"PROGRAM", TokenKind::KwProgram}, {"END_PROGRAM", TokenKind::KwEndProgram},
         {"LADDER", TokenKind::KwLadder},   {"END_LADDER", TokenKind::KwEndLadder},
-        {"RUNG", TokenKind::KwRung},
+        {"RUNG", TokenKind::KwRung},       {"VAR", TokenKind::KwVar},
+        {"END_VAR", TokenKind::KwEndVar},
     };
     return table;
 }
@@ -210,6 +211,7 @@ void Lexer::lexNumber(Token& token) {
     if (isWordPart(peek())) {
         // For example "3s" or "2ndPump": report it once, as a whole.
         while (isWordPart(peek())) take();
+        token.valid = false;
         diagnostics_.error(token.pos, "ATP0104",
                            "'" + token.text +
                                "' is not a valid number; names cannot start with a digit, and "
@@ -227,6 +229,7 @@ void Lexer::lexTime(Token& token) {
     take();  // #
     while (isWordPart(peek()) || (peek() == '.' && isDigit(peek(1)))) take();
     if (!parseDuration(std::string_view(token.text).substr(2), token.nanoseconds)) {
+        token.valid = false;
         diagnostics_.error(token.pos, "ATP0103",
                            "'" + token.text +
                                "' is not a valid time; write units largest first, like T#1m30s, "

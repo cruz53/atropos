@@ -1,0 +1,48 @@
+// Declarations, conversions, and coils that are all correct (spec/type-system.md).
+
+PROGRAM Declarations
+
+VAR
+    Start, Stop, Run, Latched, Match : BOOL;
+    Enabled : BOOL := TRUE;
+    Small : SINT := -128;
+    Normal : INT := 32767;
+    Double : DINT := -2147483648;
+    Long : LINT := -9223372036854775808;
+    USmall : USINT := 255;
+    UNormal : UINT := 65535;
+    UDouble : UDINT := 4294967295;
+    ULong : ULINT := 18446744073709551615;
+    Temp : REAL := 72.5;
+    WholeTemp : REAL := 72;
+    Precise : LREAL := 1.0e300;
+    Delay : TIME := T#1.5s;
+END_VAR
+
+VAR
+    Timer : TON;    // A second VAR block is allowed.
+END_VAR
+
+LADDER Conversions
+    // Every value of the source fits the destination.
+    RUNG Widen1   Start -> MOVE(Small, Normal) -> MOVE(Normal, Double) -> MOVE(Double, Long);
+    RUNG Widen2   Start -> MOVE(USmall, UNormal) -> MOVE(UDouble, ULong) -> MOVE(UDouble, Long);
+    RUNG ToReal   Start -> MOVE(Normal, Temp) -> MOVE(Double, Precise) -> MOVE(Temp, Precise);
+    RUNG Literal  Start -> MOVE(5, Temp) -> MOVE(T#2s, Delay) -> MOVE(FALSE, Enabled);
+    RUNG Compare  GT(Normal, Temp) & LE(5, Normal) & EQ(Enabled, TRUE) & LT(Timer.ET, Delay) -> Match;
+END_LADDER
+
+LADDER Coils
+    RUNG Names    START & !stop & Timer:TON(PT := Delay) -> Run;   // Case does not matter.
+    RUNG Latch    Timer.Q -> Latched(S);
+    RUNG Unlatch  Stop -> Latched(R);
+END_LADDER
+
+END_PROGRAM
+
+// Each Program has its own variables.
+PROGRAM Other
+VAR
+    Run : DINT;
+END_VAR
+END_PROGRAM

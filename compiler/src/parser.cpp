@@ -69,12 +69,14 @@ void Parser::rejectReservedName(const Token& name) {
              "'" + text + "' is a Structured Text operator; ladder uses '" + symbol + "'");
     }
     if (text == "TRUE" || text == "FALSE") {
-        fail(name.pos, "ATP0205", "'" + text + "' cannot be used in a rung; use a variable");
+        fail(name.pos, "ATP0205", "'" + text + "' cannot be used as a contact, a coil, or a name");
     }
-    if (isActionName(text) || isComparisonName(text)) {
+    ElementaryType type{};
+    if (isActionName(text) || isComparisonName(text) || findElementaryType(text, type) ||
+        findStandardFunctionBlock(text) != nullptr) {
         fail(name.pos, "ATP0206",
-             "'" + text + "' is a standard element name and cannot be used as a variable, "
-                          "instance, or other name");
+             "'" + text + "' is a standard name and cannot be used as a variable, instance, or "
+                          "other name");
     }
 }
 
@@ -131,18 +133,78 @@ Program Parser::parseProgram() {
             diagnostics_.error(start, "ATP0203", "PROGRAM has no matching END_PROGRAM");
             return program;
         }
-        if (at(TokenKind::KwLadder)) {
+        if (at(TokenKind::KwVar)) {
+            if (!program.bodies.empty()) {
+                diagnostics_.error(current_.pos, "ATP0221",
+                                   "VAR must come before the first control language body");
+            }
+            parseVarBlock(program.declarations);
+        } else if (at(TokenKind::KwLadder)) {
             program.bodies.push_back(parseLadderBody());
         } else if (atWord("ST") || atWord("FBD") || atWord("SFC")) {
             skipUnsupportedBody();
         } else {
             diagnostics_.error(current_.pos, "ATP0202",
-                               "expected a control language body or END_PROGRAM, found " +
+                               "expected VAR, a control language body, or END_PROGRAM, found " +
                                    describe(current_));
             advance();
             recoverInProgram();
         }
     }
+}
+
+void Parser::parseVarBlock(std::vector<Declaration>& declarations) {
+    const SourcePos start = current_.pos;
+    advance();  // VAR
+    for (const char* word : {"RETAIN", "NON_RETAIN", "PERSISTENT", "CONSTANT"}) {
+        if (atWord(word)) {
+            diagnostics_.error(current_.pos, "ATP0902",
+                               std::string("VAR ") + word + " is not supported yet");
+            advance();
+        }
+    }
+    for (;;) {
+        if (accept(TokenKind::KwEndVar)) return;
+        if (at(TokenKind::EndOfFile) || at(TokenKind::KwEndProgram) ||
+            at(TokenKind::KwProgram) || at(TokenKind::KwLadder) || at(TokenKind::KwEndLadder) ||
+            at(TokenKind::KwRung) || at(TokenKind::KwVar)) {
+            diagnostics_.error(start, "ATP0203", "VAR has no matching END_VAR");
+            return;
+        }
+        try {
+            declarations.push_back(parseDeclaration());
+        } catch (const SyntaxError&) {
+            recoverToSemicolon();
+        }
+    }
+}
+
+Declaration Parser::parseDeclaration() {
+    Declaration declaration;
+    do {
+        const Token name = expectName("a variable name");
+        declaration.names.push_back(Reference{name.text, name.pos});
+    } while (accept(TokenKind::Comma));
+    expect(TokenKind::Colon, "ATP0222",
+           "expected ':' and a type after '" + declaration.names.back().name + "'");
+
+    const Token type = expect(TokenKind::Identifier, "ATP0222", "expected a type after ':'");
+    declaration.typeName = type.text;
+    declaration.typePos = type.pos;
+
+    if (accept(TokenKind::Assign)) {
+        Value value = parseValue();
+        if (std::holds_alternative<Reference>(value)) {
+            fail(positionOf(value), "ATP0223",
+                 "an initial value must be a constant, such as 100, T#3s, or TRUE");
+        }
+        declaration.initialValue = std::move(value);
+    }
+    if (!at(TokenKind::Semicolon)) {
+        fail(previousEnd_, "ATP0208", "expected ';' to end the declaration");
+    }
+    advance();
+    return declaration;
 }
 
 void Parser::skipUnsupportedBody() {
@@ -167,7 +229,7 @@ LadderBody Parser::parseLadderBody() {
         body.name = name.text;
         body.pos = name.pos;
     } catch (const SyntaxError&) {
-        recoverInLadder();
+        recoverToSemicolon();
     }
 
     for (;;) {
@@ -179,12 +241,14 @@ LadderBody Parser::parseLadderBody() {
         }
         try {
             if (!at(TokenKind::KwRung)) {
-                fail(current_.pos, "ATP0202",
-                     "expected RUNG or END_LADDER, found " + describe(current_));
+                const Token unexpected = current_;
+                advance();  // Always move on, or a stray VAR would be seen forever.
+                fail(unexpected.pos, "ATP0202",
+                     "expected RUNG or END_LADDER, found " + describe(unexpected));
             }
             body.rungs.push_back(parseRung());
         } catch (const SyntaxError&) {
-            recoverInLadder();
+            recoverToSemicolon();
         }
     }
 }
@@ -192,14 +256,14 @@ LadderBody Parser::parseLadderBody() {
 // Skips to the next thing that can start or end a body.
 void Parser::recoverInProgram() {
     while (!at(TokenKind::EndOfFile) && !at(TokenKind::KwEndProgram) &&
-           !at(TokenKind::KwProgram) && !at(TokenKind::KwLadder) && !atWord("ST") &&
-           !atWord("FBD") && !atWord("SFC")) {
+           !at(TokenKind::KwProgram) && !at(TokenKind::KwLadder) && !at(TokenKind::KwVar) &&
+           !atWord("ST") && !atWord("FBD") && !atWord("SFC")) {
         advance();
     }
 }
 
-// Skips to the end of the damaged rung.
-void Parser::recoverInLadder() {
+// Skips to the end of the damaged rung or declaration.
+void Parser::recoverToSemicolon() {
     for (;;) {
         switch (current_.kind) {
             case TokenKind::Semicolon:
@@ -211,6 +275,8 @@ void Parser::recoverInLadder() {
             case TokenKind::KwEndLadder:
             case TokenKind::KwProgram:
             case TokenKind::KwEndProgram:
+            case TokenKind::KwVar:
+            case TokenKind::KwEndVar:
                 return;
             default:
                 advance();
@@ -381,7 +447,8 @@ FunctionBlockCall Parser::parseFunctionBlockCall(const Token& instance) {
     FunctionBlockCall call;
     call.instance = instance.text;
     call.pos = instance.pos;
-    const Token type = expectName("a function block type after ':'");
+    const Token type =
+        expect(TokenKind::Identifier, "ATP0201", "expected a function block type after ':'");
     call.type = toUpper(type.text);
     call.typePos = type.pos;
     expect(TokenKind::LParen, "ATP0217",
@@ -421,9 +488,12 @@ Comparison Parser::parseComparison(const Token& name) {
 
 Value Parser::parseValue() {
     const Token token = current_;
+    if (!token.valid) throw SyntaxError{};  // The lexer already reported it.
     if (accept(TokenKind::Number)) return NumberLiteral{token.text, token.pos};
     if (accept(TokenKind::Time)) return TimeLiteral{token.text, token.nanoseconds, token.pos};
-    expect(TokenKind::Identifier, "ATP0220", "expected a variable, number, or time");
+    expect(TokenKind::Identifier, "ATP0220", "expected a variable, number, time, TRUE, or FALSE");
+    if (sameName(token.text, "TRUE")) return BoolLiteral{true, token.pos};
+    if (sameName(token.text, "FALSE")) return BoolLiteral{false, token.pos};
     return finishReference(token);
 }
 

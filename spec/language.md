@@ -1,7 +1,7 @@
 # Atropos Language Specification
 
 **Document status:** Draft
-**Specification version:** 0.4
+**Specification version:** 0.5
 **Project status:** Pre-alpha
 
 ## 1. Scope
@@ -362,7 +362,8 @@ END_PROGRAM
 ```
 
 The Ladder Diagram body above reflects the current working draft of the
-Atropos ladder format (`ladder.md`). The PROGRAM-level grammar, the ST body,
+Atropos ladder format (`ladder.md`). Its variable declarations are omitted here;
+see `type-system.md` §3. The PROGRAM-level grammar, the ST body,
 and the exact top-level block delimiters are not yet normative.
 
 ### 5.1 Language Identity
@@ -452,7 +453,7 @@ The planned type categories include:
 * Structured user-defined types
 
 The exact supported types, ranges, conversion rules, and storage semantics
-shall be defined in `type-system.md`.
+are defined in `type-system.md`.
 
 All control languages shall use the common Atropos type system.
 
@@ -709,7 +710,6 @@ The following language design questions remain unresolved:
 * Routine declaration and call syntax, including conditional calls
 * Namespace or module support
 * Global variable declaration organization
-* Variable initialization syntax
 * Retained and non-retained variable semantics
 * Reference and pointer support
 * Dynamic memory restrictions
@@ -724,6 +724,7 @@ The following language design questions remain unresolved:
 The following previously open questions have working-draft resolutions
 recorded in this document, `ladder.md`, and `docs/decisions/`:
 
+* Variable declaration and initialization within a Program (`type-system.md`)
 * Ladder Diagram textual representation and rung structure
 * Ladder contact-expression operator binding (power-flow binding)
 * Standard element vocabulary (IEC 61131-3 names; no vendor mnemonics)

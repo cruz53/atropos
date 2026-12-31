@@ -1,7 +1,7 @@
 # Atropos Ladder Textual Representation — Working Draft
 
 **Document status:** Working draft
-**Revision:** 0.5 (2026-12-30)
+**Revision:** 0.6 (2026-12-30)
 **Supersedes:** ladder-exploration.md rev 0.1–0.2. The candidate-syntax
 evaluation is complete; this document describes the adopted Atropos ladder
 format. The rejected alternatives (instruction-stream, pure-expression, and
@@ -22,11 +22,12 @@ history.
 | D6 | Scope of `!` | **Contacts only.** `!` applies to one variable reference, never to a group or an element (§4.7). |
 | D7 | Power flow through function blocks | **Defined power input and power output per block type**, and a defined power input at every position in a rung (§4.6). |
 | D8 | Telling coils, actions, and boolean elements apart | **Reserved standard-element names** (§4.8). |
+| D11 | Where a function block instance is declared | **In the Program's `VAR` block**; the rung restates the type (`type-system.md` §3.2). |
+| D13 | Two coils on one variable | **Last write wins, with a compiler warning** (§4.3). |
 
 Each decision is recorded in `docs/decisions/`.
 
-Still open, carried to normative `ladder.md`: multiple-coil-write policy
-(§4.3), comparison element form, edge-contact sugar, rung comments,
+Still open, carried to normative `ladder.md`: comparison element form, edge-contact sugar, rung comments,
 action-element catalog (§7).
 
 ---
@@ -390,13 +391,18 @@ the whole ballgame: a skipped TON accumulates wrong state. Rule:
 Optimizers may skip evaluation only where skipping is provably
 unobservable (pure contacts).
 
-### 4.3 Multiple writes to one coil — OPEN
+### 4.3 Multiple writes to one coil (D13, proposed)
 
-`Out` driven unqualified from two rungs: last-write-wins (mainstream OTE
-behavior), OR-accumulate, or compile error? Real ladder bugs live here.
-Working proposal: **last-write-wins with a mandatory compiler warning**,
-suppressible per-coil only by an explicit source annotation so the intent
-is visible in the diff. Decision deferred to normative `ladder.md`.
+When two coils drive the same variable, the last one to execute wins, as with a
+mainstream output coil. Real ladder bugs live here, so the compiler shall warn
+when a variable is driven by more than one coil in a Program and at least one of
+them is a normal coil.
+
+Set and reset coils on the same variable are meant to be used together and
+produce no warning by themselves.
+
+An annotation that accepts a specific duplicate, so that the intent is visible in
+the diff, is planned. Its syntax is not defined yet.
 
 ### 4.4 Element naming — IEC 61131-3 vocabulary (decided, D3)
 
@@ -562,8 +568,9 @@ parentheses. The name decides which one it is:
 * Any other name is a variable reference. As a `->` target it may carry one
   qualifier, `(S)` or `(R)`.
 
-These names are reserved and shall not be declared as variables, instances,
-or Program Organization Units. `S` and `R` are not reserved: they are
+These names, and the names of types and standard function blocks, are reserved.
+They shall not be declared as variables, instances, or Program Organization
+Units. `S` and `R` are not reserved: they are
 qualifiers only inside the parentheses after a coil, so a variable or
 parameter may still be named `R`.
 
@@ -594,7 +601,8 @@ action    = action_name "(" arg { "," arg } ")" ;
 action_name = "MOVE" ;                                (* reserved, §4.8 *)
 param     = ident ":=" value ;
 arg       = value ;
-value     = time_lit | number | ref ;
+value     = time_lit | number | bool_lit | ref ;
+bool_lit  = "TRUE" | "FALSE" ;                        (* values only, not contacts *)
 
 (* power-flow binding: one flat left-associative chain, & and | equal *)
 expr      = term { ("&" | "|") term } ;
@@ -616,12 +624,11 @@ A compiler may limit the size of a rung. The limit shall be no lower than 1000
 elements and 100 levels of parentheses, and exceeding it shall be an error.
 
 Known gaps for normative `ladder.md`: rung comments as metadata;
-edge-contact sugar; full catalog enumeration; boolean and string literals as
-values, which are currently rejected.
+edge-contact sugar; full catalog enumeration; string literals.
 
 ## 7. Remaining Decisions for Normative `ladder.md`
 
-1. Multiple-coil-write policy (§4.3) — working proposal on the table.
+1. The source annotation that suppresses the duplicate-coil warning (§4.3).
 2. Comparison element form: function style `GT(TankTemp, 80.0)` only, or
    an operator-island sugar `[TankTemp > 80.0]`.
 3. Edge-contact sugar (e.g., `^Var` as an anonymous `R_TRIG`) — or always
@@ -633,9 +640,7 @@ values, which are currently rejected.
    `ADD`/`SUB`-class, or defer all arithmetic to ST).
 6. `MULTIRUNG` and short-form rung keyword (§4.5) — parked unless
    rung-name fatigue materializes.
-7. Where a function block instance is declared: whether `Inst:Type(...)`
-   declares the instance, or names one declared elsewhere and restates its
-   type.
+7. Resolved: instances are declared in `VAR` (`type-system.md` §3.2).
 8. Power pins for user-defined Function Blocks (§4.6).
 9. Calling user-defined Functions from ladder (§4.8).
 

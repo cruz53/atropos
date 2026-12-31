@@ -2,6 +2,8 @@
 
 #include <utility>
 
+#include "text.h"
+
 namespace atropos {
 
 namespace {
@@ -85,6 +87,25 @@ public:
         json_.key("nanoseconds");
         json_.raw(std::to_string(node.nanoseconds));
         json_.close('}');
+    }
+    void operator()(const BoolLiteral& node) {
+        begin("bool", node.pos);
+        json_.key("value");
+        json_.raw(node.value ? "true" : "false");
+        json_.close('}');
+    }
+    void operator()(const Declaration& node) {
+        for (const Reference& name : node.names) {
+            json_.open('{');
+            json_.field("name", name.name);
+            json_.position(name.pos);
+            json_.field("type", toUpper(node.typeName));
+            if (node.initialValue) {
+                json_.key("initial_value");
+                std::visit(*this, *node.initialValue);
+            }
+            json_.close('}');
+        }
     }
     void operator()(const Contact& node) {
         begin("contact", node.variable.pos);
@@ -184,6 +205,10 @@ std::string toJson(const SourceFile& file) {
         json.open('{');
         json.field("name", program.name);
         json.position(program.pos);
+        json.key("variables");
+        json.open('[');
+        for (const Declaration& declaration : program.declarations) tree(declaration);
+        json.close(']');
         json.key("bodies");
         json.open('[');
         for (const LadderBody& body : program.bodies) {

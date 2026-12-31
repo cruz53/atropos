@@ -21,6 +21,8 @@ add_library(atropos_frontend STATIC
   compiler/src/frontend.cpp
   compiler/src/lexer.cpp
   compiler/src/parser.cpp
+  compiler/src/symbols.cpp
+  compiler/src/types.cpp
 )
 target_include_directories(atropos_frontend PUBLIC compiler/src)
 

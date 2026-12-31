@@ -14,6 +14,9 @@ One file per significant decision: what was decided, why, and what it costs.
 | [0008](0008-reserved-element-names.md) | Reserved standard-element names | Accepted | 2026-12-30 |
 | [0009](0009-program-body-order.md) | Program bodies run in source order | Accepted | 2026-12-30 |
 | [0010](0010-lexical-rules.md) | Lexical rules | Proposed | 2026-12-30 |
+| [0011](0011-declare-in-var.md) | Variables and instances are declared in VAR | Accepted | 2026-12-30 |
+| [0012](0012-types-and-conversions.md) | Elementary types and exact conversions | Proposed | 2026-12-30 |
+| [0013](0013-duplicate-coils.md) | Duplicate coils warn | Proposed | 2026-12-30 |
 
 **Status values:** *Proposed* (reflected in the specification, awaiting
 maintainer acceptance), *Accepted*, *Superseded by NNNN*.

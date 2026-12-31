@@ -103,7 +103,7 @@ system.
 
 In the following example, the Ladder Diagram body reflects the current
 working draft of the Atropos ladder format. The ST and SFC bodies remain
-conceptual only:
+conceptual only, and the variable declarations are left out:
 
 ```text
 PROGRAM BatchSystem
@@ -418,14 +418,15 @@ The immediate priorities are:
 1. Define the project charter and architectural boundaries.
 2. Define the source and project model.
 3. Define the execution model. *(draft in `spec/`)*
-4. Define the common type and variable system.
+4. Define the common type and variable system. *(draft in
+   `spec/type-system.md`)*
 5. Define the initial textual Ladder Diagram representation.
    *(working draft in `spec/ladder.md`)*
 6. Define the Structured Text language profile.
 7. Define the Atropos intermediate representation.
 8. Define the compiler/runtime ABI boundary.
-9. Build the first parser and semantic analysis prototype. *(ladder parser
-   working; semantic analysis needs the type system)*
+9. Build the first parser and semantic analysis prototype. *(working
+   for ladder)*
 10. Execute a minimal mixed-language control application in simulation.
 
 The project is intentionally beginning with specification work before

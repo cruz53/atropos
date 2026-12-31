@@ -581,8 +581,7 @@ where skipping is provably unobservable (see Section 20).
 Writes performed by an earlier rung shall be observable by later rungs
 within the same task activation, consistent with Section 7.2.
 
-The policy for multiple writes to the same coil remains under definition in
-`ladder.md`.
+The rule for multiple writes to the same coil is defined in `ladder.md` §4.3.
 
 A Ladder Diagram body shall complete after all of its rungs have been
 evaluated.

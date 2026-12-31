@@ -1,0 +1,83 @@
+// Mistakes in declarations and types.
+
+PROGRAM TypeMistakes
+
+VAR
+    Start, Stop, Motor, Pump, Valve : BOOL;
+    Speed : INT;
+    Level : DINT;
+    Temp : REAL;
+    Total : ULINT;
+    Offset : LINT;
+    Delay : TIME;
+    Timer1, Timer2 : TON;
+    Count1 : CTU;
+    Latch : SR;
+    start : INT;                                          //! ATP0301
+    Gate : Valve;                                         //! ATP0402
+    TooBig : SINT := 128;                                 //! ATP0405
+    TooSmall : UINT := -1;                                //! ATP0405
+    Huge : ULINT := 18446744073709551616;                 //! ATP0405
+    HugeReal : REAL := 1.0e39;                            //! ATP0405
+    Fraction : INT := 1.5;                                //! ATP0404
+    Flag : BOOL := 1;                                     //! ATP0404
+    Wait : TIME := 5;                                     //! ATP0404
+    Spin : INT := TRUE;                                   //! ATP0404
+    Preset : TON := T#3s;                                 //! ATP0409
+    Copy : INT := Speed;                                  //! ATP0223
+    NoType;                                               //! ATP0222
+    NoSemicolon : INT                                     //! ATP0208
+END_VAR
+
+VAR RETAIN                                                //! ATP0902
+    Kept : BOOL;
+END_VAR
+
+LADDER Names
+    RUNG Typo         Strat -> Motor;                     //! ATP0401
+    RUNG TypoAgain    Strat -> Pump;
+    RUNG TypoTimer    Start & Timr1:TON(PT := T#1s) -> Valve;     //! ATP0401
+    RUNG NoMember     Timer1.DN -> Kept;                  //! ATP0406
+    RUNG NotABlock    Speed.Q -> Kept(S);                 //! ATP0406 ATP0411
+    RUNG FromBadType  Gate -> Kept(R);                    //! ATP0411
+END_LADDER
+
+LADDER Types
+    RUNG IntContact   Speed -> Stop(S);                   //! ATP0403
+    RUNG IntCoil      Start -> Speed;                     //! ATP0403
+    RUNG BlockContact Timer1 -> Stop(S);                  //! ATP0403
+    RUNG BlockCoil    Start -> Timer1;                    //! ATP0408
+    RUNG PinCoil      Start -> Timer1.Q;                  //! ATP0408
+    RUNG Narrow       Start -> MOVE(Level, Speed);        //! ATP0404
+    RUNG RealToInt    Start -> MOVE(Temp, Speed);         //! ATP0404
+    RUNG IntToReal    Start -> MOVE(Level, Temp);         //! ATP0404
+    RUNG BadConst     Start -> MOVE(40000, Speed);        //! ATP0405
+    RUNG MoveToPin    Start -> MOVE(T#1s, Timer1.PT);     //! ATP0408
+    RUNG MoveBlock    Start -> MOVE(Timer1, Speed);       //! ATP0404
+    RUNG NoCommon     GT(Total, Offset) -> Stop(S);       //! ATP0404
+    RUNG TimeVsInt    GT(Delay, Speed) -> Stop(S);        //! ATP0404
+    RUNG BoolOrder    GT(Start, Stop) -> Stop(S);         //! ATP0404 ATP0404
+    RUNG BothConst    GT(1, 2) -> Stop(S);                //! ATP0404
+    RUNG IntVsReal    GT(Speed, 80.5) -> Stop(S);         //! ATP0404
+    RUNG PinType      Start & Timer1:TON(PT := Speed) -> Stop(S);     //! ATP0404
+    RUNG WrongType    Start & Count1:TON(PT := T#1s) -> Stop(S);      //! ATP0407
+    RUNG NotInstance  Start & Speed:TON(PT := T#1s) -> Stop(S);       //! ATP0407
+END_LADDER
+
+LADDER Twice
+    RUNG First        Start & Timer2:TON(PT := T#1s) -> Stop(R);
+    RUNG Second       Start & TIMER2:TON(PT := T#1s) -> Stop(R);      //! ATP0410
+    RUNG Third        Start -> Motor;                     //! ATP0411
+    RUNG Fourth       Start -> Pump(R);                   //! ATP0411
+END_LADDER
+
+VAR                                                       //! ATP0221
+    Late : BOOL;
+END_VAR
+
+LADDER Stray
+    VAR                                                   //! ATP0202
+    RUNG Fine         Late & Latch:SR(R := Stop) -> Stop(R);
+END_LADDER
+
+END_PROGRAM

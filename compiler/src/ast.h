@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -31,7 +32,16 @@ struct TimeLiteral {
     SourcePos pos;
 };
 
-using Value = std::variant<Reference, NumberLiteral, TimeLiteral>;
+struct BoolLiteral {
+    bool value = false;
+    SourcePos pos;
+};
+
+using Value = std::variant<Reference, NumberLiteral, TimeLiteral, BoolLiteral>;
+
+inline SourcePos positionOf(const Value& value) {
+    return std::visit([](const auto& node) { return node.pos; }, value);
+}
 
 // PT := T#3s
 struct Parameter {
@@ -114,9 +124,18 @@ struct LadderBody {
     std::vector<Rung> rungs;
 };
 
+// StartPB, StopPB : BOOL;   or   Speed : INT := 100;
+struct Declaration {
+    std::vector<Reference> names;
+    std::string typeName;  // With the case used in the source.
+    SourcePos typePos;
+    std::optional<Value> initialValue;  // Always a literal.
+};
+
 struct Program {
     std::string name;
     SourcePos pos;
+    std::vector<Declaration> declarations;
     std::vector<LadderBody> bodies;  // In execution order.
 };
 

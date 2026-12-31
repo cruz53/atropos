@@ -2,6 +2,7 @@
 #pragma once
 
 #include <string_view>
+#include <vector>
 
 #include "ast.h"
 #include "diagnostic.h"
@@ -32,10 +33,12 @@ private:
 
     // Program structure
     Program parseProgram();
+    void parseVarBlock(std::vector<Declaration>& declarations);
+    Declaration parseDeclaration();
     LadderBody parseLadderBody();
     void skipUnsupportedBody();
     void recoverInProgram();
-    void recoverInLadder();
+    void recoverToSemicolon();
 
     // Rungs
     Rung parseRung();

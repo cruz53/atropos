@@ -2,28 +2,49 @@
 
 PROGRAM Blocks
 
+VAR
+    A, B, Rst, Load, S, R, Moved : BOOL;
+    Out1, Out2, Out3, Out4, Out5, Out6, Out7, Out8, Out9, Out10, Out11, Out12, Out13 : BOOL;
+    Preset : TIME := T#250ms;
+    T1, T4, T5, T6 : TON;
+    T2 : TOF;
+    T3 : TP;
+    E1 : R_TRIG;
+    E2 : F_TRIG;
+    C1 : CTU;
+    C2 : CTD;
+    C3 : CTUD;
+    L1 : SR;
+    L2 : RS;
+    Count : INT;
+END_VAR
+
 LADDER Timers
-    RUNG OnDelay    A & T1:TON(PT := T#1m30s) -> X;
-    RUNG OffDelay   A & T2:TOF(PT := T#1.5s) -> X;
-    RUNG Pulse      A & T3:TP(PT := Preset) -> X;
-    RUNG InBranch   A & (B | T4:TON(PT := T#500ms)) -> X;
-    RUNG InBranch2  A | (B & T5:TON(PT := T#500ms)) -> X;
+    RUNG OnDelay    A & T1:TON(PT := T#1m30s) -> Out1;
+    RUNG OffDelay   A & T2:TOF(PT := T#1.5s) -> Out2;
+    RUNG Pulse      A & T3:TP(PT := Preset) -> Out3;
+    RUNG InBranch   A & (B | T4:TON(PT := T#500ms)) -> Out4;
+    RUNG InBranch2  A | (B & T5:TON(PT := T#500ms)) -> Out5;
 END_LADDER
 
 LADDER Others
-    RUNG Rising     A & E1:R_TRIG() -> X;
-    RUNG Falling    A & E2:F_TRIG() -> X;
-    RUNG CountUp    A & C1:CTU(R := Rst, PV := 24) -> X;
-    RUNG CountDown  A & C2:CTD(LD := Load, PV := 24) -> X;
+    RUNG Rising     A & E1:R_TRIG() -> Out6;
+    RUNG Falling    A & E2:F_TRIG() -> Out7;
+    RUNG CountUp    A & C1:CTU(R := Rst, PV := 24) -> Out8;
+    RUNG CountDown  A & C2:CTD(LD := Load, PV := 24) -> Out9;
     RUNG CountBoth  A -> C3:CTUD(CD := B, R := Rst, LD := Load, PV := 24);
-    RUNG SetWins    A & L1:SR(R := Rst) -> X;
-    RUNG ResetWins  A & L2:RS(R1 := Rst) -> X;
+    RUNG SetWins    A & L1:SR(R := Rst) -> Out10;
+    RUNG ResetWins  A & L2:RS(R1 := Rst) -> Out11;
+
+    // Outputs are read through the instance.
+    RUNG ReadBool   C3.QU & !C3.QD & T1.Q -> Out12;
+    RUNG ReadValue  A -> MOVE(C3.CV, Count);
 
     // S and R are not reserved: they are ordinary names outside a coil qualifier.
-    RUNG PlainNames S & !R -> MOVE(S, R);
+    RUNG PlainNames S & !R -> MOVE(S, Moved);
 
     (* Legal, but the timer input is always TRUE. *)
-    RUNG OnRail     A | T6:TON(PT := T#1s) -> X;  //! ATP0305
+    RUNG OnRail     A | T6:TON(PT := T#1s) -> Out13;  //! ATP0305
 END_LADDER
 
 END_PROGRAM

@@ -21,6 +21,8 @@ enum class TokenKind {
     KwLadder,
     KwEndLadder,
     KwRung,
+    KwVar,
+    KwEndVar,
     // Symbols
     Arrow,      // ->
     Assign,     // :=
@@ -41,6 +43,7 @@ struct Token {
     SourcePos pos;     // First character.
     SourcePos end;     // Just past the last character.
     std::int64_t nanoseconds = 0;  // Value of a Time token.
+    bool valid = true;  // False for a malformed number or time, already reported.
 };
 
 // How to describe a token in a message, e.g. "';'" or "'Motor'".

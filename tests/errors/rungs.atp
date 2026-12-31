@@ -3,6 +3,12 @@
 
 PROGRAM Mistakes
 
+VAR
+    A, B, X, Y : BOOL;
+    C : TIME;
+    T1, T2, T3 : TON;
+END_VAR
+
 LADDER Syntax
     RUNG NegGroup     !(A | B) -> X;                      //! ATP0211
     RUNG NegCompare   !GT(a, b) -> X;                     //! ATP0211
@@ -26,19 +32,19 @@ LADDER Syntax
     RUNG ConstDest    A -> MOVE(x, 5);                    //! ATP0201
     RUNG Unclosed     (A | B -> X;                        //! ATP0210
     RUNG NoSemicolon  A -> X                              //! ATP0208
-    RUNG BadTime      A & T1:TON(PT := T#30s1m) -> X;     //! ATP0103
-    RUNG BadNumber    GT(a, 3s) -> X;                     //! ATP0104
-    RUNG BadCharacter A @ -> X;                           //! ATP0101
-    RUNG AfterErrors  A -> X;
+    RUNG BadTime      A & T1:TON(PT := T#30s1m) -> Y;     //! ATP0103
+    RUNG BadNumber    GT(C, 3s) & A -> Y;                 //! ATP0104
+    RUNG BadCharacter A @ -> X(S);                        //! ATP0101
+    RUNG AfterErrors  A -> X(S);
 END_LADDER
 
 LADDER Checks
-    RUNG Same         A -> X;
-    RUNG SAME         A -> Y;                             //! ATP0301
-    RUNG DrivenPin    A & T1:TON(IN := B) -> X;           //! ATP0303
-    RUNG WrongPin     A & T1:TON(R := B) -> X;            //! ATP0304
-    RUNG TwicePin     A & T1:TON(PT := B, PT := C) -> X;  //! ATP0301
-    RUNG UserBlock    A & V1:Valve() -> X;                //! ATP0302
+    RUNG Same         A -> X(S);
+    RUNG SAME         A -> Y(S);                          //! ATP0301
+    RUNG DrivenPin    A & T1:TON(IN := B) -> X(S);        //! ATP0303
+    RUNG WrongPin     A & T2:TON(R := B) -> X(S);         //! ATP0304
+    RUNG TwicePin     A & T3:TON(PT := C, PT := C) -> X(S);  //! ATP0301
+    RUNG UserBlock    A & V1:Valve() -> X(S);             //! ATP0302
 END_LADDER
 
 ST Later                                                  //! ATP0901

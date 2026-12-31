@@ -2,6 +2,21 @@
 
 PROGRAM Canonical
 
+VAR
+    StartPB, StopPB, MotorRun : BOOL;
+    HighLevel, ManualFill, FillEnable, FillValve : BOOL;
+    Auto, Sensor1, Sensor2, Manual, Override, Fault, Conveyor, AlarmReset : BOOL;
+    TankTemp : REAL;
+    PumpRun, HighTempAlarm : BOOL;
+    RunCmd, Motor, AuxContactor : BOOL;
+    Timer1, AuxDelay : TON;
+    FloatSw, CycleStart : BOOL;
+    Cycle_ONS : R_TRIG;
+    OverTemp, ResetPB, HeaterFault : BOOL;
+    CalcDone : BOOL;
+    FlowTotal, HMI_Display : REAL;
+END_VAR
+
 LADDER Rungs
 
     // R1: seal-in motor start

@@ -1,4 +1,4 @@
-// Checks that go beyond syntax but do not need declared variables or types.
+// Checks the meaning of a parsed file: names, types, and block inputs.
 #pragma once
 
 #include "ast.h"
