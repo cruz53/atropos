@@ -1,0 +1,16 @@
+PROGRAM Conveyor
+
+VAR
+    Run, Motor : BOOL;
+    Count : INT;
+END_VAR
+
+LADDER Logic
+    RUNG Go Run -> Motor;
+END_LADDER
+
+ST Math
+    Count := Count + 1;
+END_ST
+
+END_PROGRAM

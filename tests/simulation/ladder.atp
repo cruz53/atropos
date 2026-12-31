@@ -1,0 +1,143 @@
+// How rungs run. The lines below the program are explained in test_simulation.cpp.
+
+PROGRAM Motors
+
+VAR
+    StartPB, Fault, MotorRun, HighLevel, Latch, ClearPB : BOOL;
+    StopPB : BOOL := TRUE;
+    Late, Slow, Pulse, Edge, Fall, Full, Extra, Counted, Down : BOOL;
+    A, B, C, X, Y, Before, After : BOOL;
+    Level, Copy, Shift : INT := 5;
+    Delay : TIME := T#50ms;
+    OnTimer, SlowTimer : TON;
+    OffTimer : TOF;
+    PulseTimer : TP;
+    Rise : R_TRIG;
+    Falling : F_TRIG;
+    Parts : CTU;
+    Rest : CTD;
+END_VAR
+
+LADDER Logic
+    RUNG Motor     (StartPB | MotorRun) & StopPB & !Fault -> MotorRun;
+    RUNG SetIt     HighLevel -> Latch(S);
+    RUNG ClearIt   ClearPB -> Latch(R);
+    RUNG Wait      StartPB & OnTimer:TON(PT := Delay) & !Fault -> Late;
+    RUNG Off       StartPB & OffTimer:TOF(PT := T#30ms) -> Slow;
+    RUNG OneShot   StartPB & PulseTimer:TP(PT := T#30ms) -> Pulse;
+    RUNG Up        StartPB & Rise:R_TRIG() -> Edge;
+    RUNG Release   StartPB & Falling:F_TRIG() -> Fall;
+    RUNG Count     StartPB & Parts:CTU(R := ClearPB, PV := 3) -> Full;
+    RUNG Many      GE(Parts.CV, 4) & LT(Parts.CV, 10) -> Extra;
+    RUNG CountDown StartPB & Rest:CTD(LD := ClearPB, PV := 2) -> Down;
+    RUNG CopyIt    HighLevel -> MOVE(Level, Copy) -> Counted;
+
+    // The branch does not include A, and the block runs even when no power reaches it.
+    RUNG Branches  A & (B | !C) & SlowTimer:TON(PT := T#20ms) -> X -> Y;
+
+    // Order matters: Before still has the value of the last scan.
+    RUNG First     After -> Before;
+    RUNG Second    A -> After;
+END_LADDER
+
+END_PROGRAM
+
+//? scan
+//? expect MotorRun = FALSE
+//? expect Down = TRUE
+//? expect Fall = FALSE
+//? set StartPB = TRUE
+//? scan
+//? expect MotorRun = TRUE
+//? expect Edge = TRUE
+//? expect Pulse = TRUE
+//? expect Slow = TRUE
+//? expect OnTimer.ET = T#0ms
+//? scan
+//? expect Edge = FALSE
+//? expect OnTimer.ET = T#10ms
+//? expect OnTimer.IN = TRUE
+//? set StartPB = FALSE
+//? scan
+//? expect MotorRun = TRUE
+//? expect Fall = TRUE
+//? expect Late = FALSE
+//? expect OnTimer.ET = T#0ms
+//? expect Slow = TRUE
+//? expect Pulse = TRUE
+//? scan
+//? expect Pulse = FALSE
+//? expect Fall = FALSE
+//? scan 2
+//? expect Slow = FALSE
+//? set StopPB = FALSE
+//? scan
+//? expect MotorRun = FALSE
+//? set StopPB = TRUE
+//? scan
+//? expect MotorRun = FALSE
+
+// The timer is done in the scan where 50 ms have passed.
+//? set StartPB = TRUE
+//? scan 5
+//? expect Late = FALSE
+//? scan
+//? expect Late = TRUE
+//? expect OnTimer.ET = T#50ms
+//? run T#1s
+//? expect OnTimer.ET = T#50ms
+//? expect Parts.CV = 2
+//? set Fault = TRUE
+//? scan
+//? expect Late = FALSE
+//? expect OnTimer.Q = TRUE
+//? expect MotorRun = FALSE
+
+//? set HighLevel = TRUE
+//? set Level = -7
+//? scan
+//? expect Latch = TRUE
+//? expect Copy = -7
+//? expect Counted = TRUE
+//? set HighLevel = FALSE
+//? set Level = 9
+//? scan
+//? expect Latch = TRUE
+//? expect Copy = -7
+//? expect Counted = FALSE
+//? set ClearPB = TRUE
+//? scan
+//? expect Latch = FALSE
+//? expect Parts.CV = 0
+//? expect Rest.CV = 2
+//? expect Down = FALSE
+
+//? set A = TRUE
+//? scan
+//? expect After = TRUE
+//? expect Before = FALSE
+//? expect SlowTimer.IN = TRUE
+//? scan
+//? expect Before = TRUE
+//? expect X = FALSE
+//? scan
+//? expect X = TRUE
+//? expect Y = TRUE
+//? set C = TRUE
+//? scan
+//? expect Y = FALSE
+
+// A forced variable stays as it is, whatever the rung says.
+//? force MotorRun = TRUE
+//? set Fault = TRUE
+//? scan 3
+//? expect MotorRun = TRUE
+//? release MotorRun
+//? scan
+//? expect MotorRun = FALSE
+
+//? reset
+//? expect StopPB = TRUE
+//? expect StartPB = FALSE
+//? expect Shift = 5
+//? expect OnTimer.PT = T#0ms

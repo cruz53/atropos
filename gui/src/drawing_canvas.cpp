@@ -20,6 +20,10 @@ DrawingCanvas::DrawingCanvas(wxWindow* parent) : wxScrolledCanvas(parent, wxID_A
 
     Bind(wxEVT_PAINT, &DrawingCanvas::onPaint, this);
     Bind(wxEVT_LEFT_DOWN, &DrawingCanvas::onMouseDown, this);
+    Bind(wxEVT_LEFT_DCLICK, [this](wxMouseEvent& event) {
+        const atropos::VariableSpot* variable = variableAt(event.GetPosition());
+        if (variable != nullptr) onVariableChosen(*variable);
+    });
     Bind(wxEVT_MOTION, &DrawingCanvas::onMouseMove, this);
     Bind(wxEVT_LEFT_UP, &DrawingCanvas::onMouseUp, this);
     Bind(wxEVT_MOUSE_CAPTURE_LOST, [this](wxMouseCaptureLostEvent&) { drag_ = Drag{}; });
@@ -42,6 +46,21 @@ void DrawingCanvas::show(atropos::SourceFile file) {
     redraw();
 }
 
+void DrawingCanvas::showLive(const atropos::LiveValues* values) {
+    if (values == nullptr && !isLive_) return;
+    isLive_ = values != nullptr;
+    live_ = isLive_ ? *values : atropos::LiveValues{};
+    redraw();
+}
+
+void DrawingCanvas::refreshLive() {
+    if (!isLive_) return;
+    Refresh();
+    // The tooltip has a value in it too.
+    const wxPoint mouse = ScreenToClient(wxGetMousePosition());
+    if (!tooltip_.empty() && GetClientRect().Contains(mouse)) showTooltip(mouse);
+}
+
 void DrawingCanvas::redraw() {
     wxBitmap bitmap(1, 1);
     wxMemoryDC memory(bitmap);
@@ -51,7 +70,9 @@ void DrawingCanvas::redraw() {
         return dc.GetTextExtent(wxString::FromUTF8(text.c_str())).x;
     };
     const int visibleWidth = static_cast<int>(GetClientSize().x / scale()) - 2;
-    picture_ = atropos::drawPicture(file_, measure, visibleWidth, layout_);
+    picture_ = atropos::drawPicture(file_, measure, visibleWidth, layout_, isLive_);
+    variables_.clear();
+    if (isLive_) variables_ = variableSpots(picture_, measure);
 
     SetVirtualSize(static_cast<int>(std::ceil(picture_.width * scale())),
                    static_cast<int>(std::ceil(picture_.height * scale())));
@@ -135,7 +156,7 @@ void DrawingCanvas::onMouseDown(wxMouseEvent& event) {
         drag_.start = toDrawing(event.GetPosition());
         drag_.from = {spot.x - spot.originX, spot.y - spot.originY};
         drag_.hasMoved = false;
-        explained_ = nullptr;
+        tooltip_.clear();
         UnsetToolTip();  // It would be in the way.
         CaptureMouse();
     }
@@ -164,11 +185,32 @@ void DrawingCanvas::onMouseMove(wxMouseEvent& event) {
 
 void DrawingCanvas::showTooltip(const wxPoint& window) {
     const wxPoint point = toDrawing(window);
-    const atropos::Command* command = atropos::commandAt(picture_, point.x, point.y);
-    if (command == explained_) return;
-    explained_ = command;
-    if (command == nullptr) UnsetToolTip();
-    else SetToolTip(wxString::FromUTF8(command->tooltip().c_str()));
+    const atropos::VariableSpot* variable = variableAt(window);
+    wxString text = variable != nullptr ? describe(*variable) : wxString();
+    if (text.empty()) {
+        const atropos::Command* command = atropos::commandAt(picture_, point.x, point.y);
+        if (command != nullptr) text = wxString::FromUTF8(command->tooltip().c_str());
+    }
+    if (text == tooltip_) return;
+    tooltip_ = text;
+    if (text.empty()) UnsetToolTip();
+    else SetToolTip(text);
+}
+
+const atropos::VariableSpot* DrawingCanvas::variableAt(const wxPoint& window) const {
+    const wxPoint point = toDrawing(window);
+    for (const atropos::VariableSpot& spot : variables_) {
+        if (spot.contains(point.x, point.y)) return &spot;
+    }
+    return nullptr;
+}
+
+wxString DrawingCanvas::describe(const atropos::VariableSpot& variable) const {
+    const atropos::LivePoint point{variable.name, {}, 0};
+    std::string value = live_.text(variable.program, point);
+    if (value.empty()) value = live_.isOn(variable.program, point) ? "TRUE" : "FALSE";
+    return wxString::FromUTF8((variable.name + " = " + value).c_str()) +
+           "\nDouble-click to change it.";
 }
 
 void DrawingCanvas::onMouseUp(wxMouseEvent&) {
@@ -207,6 +249,27 @@ void DrawingCanvas::endDrag() {
     Refresh();
 }
 
+void DrawingCanvas::drawItem(wxGCDC& dc, const atropos::PictureItem& item) const {
+    if (!isLive_) {
+        for (const Shape& shape : item.shapes) painter_.draw(dc, shape);
+        return;
+    }
+    // What is on goes on top, where it meets something that is off.
+    for (bool isLit : {false, true}) {
+        for (const Shape& shape : item.shapes) {
+            ShapePainter::Live live;
+            live.isLit = isOn(item, shape.power, live_);
+            // Boxes have a background, so they come first.
+            const bool isFirst = shape.kind == Shape::Kind::Box || !live.isLit;
+            if (isFirst == isLit) continue;
+            if (shape.showsValue) {
+                live.value = wxString::FromUTF8(live_.text(item.program, shape.live).c_str());
+            }
+            painter_.draw(dc, shape, &live);
+        }
+    }
+}
+
 void DrawingCanvas::onPaint(wxPaintEvent&) {
     wxAutoBufferedPaintDC paint(this);
     paint.SetBackground(wxBrush(theme::background()));
@@ -230,7 +293,7 @@ void DrawingCanvas::onPaint(wxPaintEvent&) {
     }
     for (const auto& item : picture_.items) {
         if (item.top > viewBottom || item.top + item.height < viewTop) continue;
-        for (const Shape& shape : item.shapes) painter_.draw(dc, shape);
+        drawItem(dc, item);
     }
     if (!dropMark_.IsEmpty()) {
         dc.SetPen(wxPen(theme::keyword(), 2));

@@ -14,6 +14,7 @@
 #include "diagnostic.h"
 #include "drawing_canvas.h"
 #include "project.h"
+#include "simulation.h"
 #include "source_editor.h"
 
 class Document : public wxPanel {
@@ -27,6 +28,8 @@ public:
         std::function<void(const wxString&)> hint;  // Something short for the status bar.
         // The programs in a folder. If it is empty, those that are open.
         std::function<atropos::ProjectPrograms(const wxString&)> readPrograms;
+        std::function<void(Document&)> loading;  // Its text is about to be replaced.
+        std::function<void(const atropos::VariableSpot&)> variableChosen;  // In a live drawing.
     };
 
     Document(wxWindow* parent, int textSize, Events events);
@@ -74,6 +77,13 @@ public:
     std::vector<atropos::CommandSet> commandSets() const;
     void resetLayout();  // Puts moved boxes back to automatic placement.
 
+    // ----- Simulator
+
+    // Shows a running program, or an ordinary one again if 'simulation' is null. While it
+    // runs, the text cannot be changed.
+    void showLive(const atropos::Simulation* simulation, const atropos::LiveValues& values);
+    bool isLive() const { return isLive_; }
+
 private:
     void load(const wxString& path, const std::string& text);
     void setHardware(bool isHardware);
@@ -83,6 +93,7 @@ private:
     void loadLayout();
     void saveLayout();
     void complain(const wxString& message);
+    void explainReadOnly();
 
     Events events_;
     wxSplitterWindow* splitter_ = nullptr;
@@ -94,6 +105,7 @@ private:
     std::time_t fileTime_ = 0;  // When the file on disk last changed, as far as we know.
     bool hasByteOrderMark_ = false;
     bool isHardware_ = false;
+    bool isLive_ = false;
     wxString hardwareFolder_;  // For an untitled hardware file.
     std::vector<atropos::ProjectPrograms::Problem> programProblems_;
     std::vector<atropos::Diagnostic> diagnostics_;

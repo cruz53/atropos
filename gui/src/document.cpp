@@ -35,6 +35,10 @@ Document::Document(wxWindow* parent, int textSize, Events events)
 
     canvas_->onClicked = [this](atropos::SourcePos pos) { editor_->jumpTo(pos); };
     canvas_->onLayoutChanged = [this] { saveLayout(); };
+    canvas_->onVariableChosen = [this](const atropos::VariableSpot& variable) {
+        events_.variableChosen(variable);
+    };
+    editor_->Bind(wxEVT_STC_ROMODIFYATTEMPT, [this](wxStyledTextEvent&) { explainReadOnly(); });
     editor_->commandSetAt = [this](int line) {
         return isHardware_ ? atropos::CommandSet::Hardware : commandSetAt(canvas_->file(), line);
     };
@@ -80,6 +84,7 @@ void Document::setHardware(bool isHardware) {
 }
 
 void Document::load(const wxString& path, const std::string& text) {
+    events_.loading(*this);
     path_ = path;
     fileTime_ = path.empty() ? 0 : wxFileModificationTime(path);
     hasByteOrderMark_ = text.compare(0, 3, kByteOrderMark) == 0;
@@ -254,6 +259,10 @@ void Document::refreshNow() {
 }
 
 void Document::insert(const atropos::Command& command) {
+    if (isLive_) {
+        explainReadOnly();
+        return;
+    }
     refreshNow();
     if (command.place == atropos::Command::Place::ChartHeading) {
         const atropos::Drop drop =
@@ -276,7 +285,8 @@ void Document::dropOnDrawing(const wxPoint& window, const atropos::Command& comm
     refreshNow();
     const atropos::Drop drop = canvas_->dragOver(window, command);
     canvas_->endDrag();
-    if (drop.kind == atropos::Drop::Kind::Refused) events_.hint(drop.reason);
+    if (isLive_) explainReadOnly();
+    else if (drop.kind == atropos::Drop::Kind::Refused) events_.hint(drop.reason);
     else editor_->apply(drop, command);
 }
 
@@ -298,6 +308,28 @@ std::vector<atropos::CommandSet> Document::commandSets() const {
         return {language, structure};
     }
     return {structure};
+}
+
+void Document::showLive(const atropos::Simulation* simulation, const atropos::LiveValues& values) {
+    isLive_ = simulation != nullptr;
+    editor_->SetReadOnly(isLive_);
+    canvas_->showLive(isLive_ ? &values : nullptr);
+    editor_->valueOf = nullptr;
+    if (!isLive_) return;
+    editor_->valueOf = [this, simulation](int line, const std::string& name) {
+        const atropos::Program* here = nullptr;
+        for (const atropos::Program& program : canvas_->file().programs) {
+            if (program.pos.line <= line) here = &program;
+        }
+        // In a hardware file, only channels have a value.
+        const int item = simulation->find(here == nullptr ? "" : here->name, name);
+        if (item < 0) return wxString();
+        return wxString::FromUTF8((name + " = " + simulation->text(item)).c_str());
+    };
+}
+
+void Document::explainReadOnly() {
+    events_.hint("Stop the simulation to change the program (F5).");
 }
 
 void Document::jumpTo(atropos::SourcePos pos) {

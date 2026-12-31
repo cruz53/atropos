@@ -8,6 +8,7 @@
 #include "check.h"
 #include "hardware_parser.h"
 #include "semantics.h"
+#include "modules.h"
 #include "text.h"
 
 namespace atropos {
@@ -105,6 +106,14 @@ const std::vector<SectionRule>& sectionRules() {
          {"V_0_10", "V_10_10", "MA_0_20", "MA_4_20"}},
         {"PART", Kind::Text, false},
     };
+    static const std::vector<SettingRule> kTemperature = {
+        {"SLOT", Kind::Whole, true, 1, 255},
+        {"CHANNELS", Kind::Whole, true, 1, 64},
+        {"SENSOR", Kind::Choice, true, 0, 0,
+         {"PT100", "PT1000", "NI100", "NI1000", "TC_B", "TC_E", "TC_J", "TC_K", "TC_N", "TC_R",
+          "TC_S", "TC_T"}},
+        {"PART", Kind::Text, false},
+    };
     static const std::vector<SectionRule> table = {
         {"TASK", "",
          {{"EVERY", Kind::Time, true}, {"WATCHDOG", Kind::Time, false}}},
@@ -119,8 +128,10 @@ const std::vector<SectionRule>& sectionRules() {
           {"STOP_BITS", Kind::Whole, false, 1, 2}}},
         {"MODULE", "DIGITAL_IN", kDigital},
         {"MODULE", "DIGITAL_OUT", kDigital},
+        {"MODULE", "DIGITAL_IO", kDigital},
         {"MODULE", "ANALOG_IN", kAnalog},
         {"MODULE", "ANALOG_OUT", kAnalog},
+        {"MODULE", "TEMPERATURE_IN", kTemperature},
         {"DEVICE", "MODBUS_TCP",
          {{"ADDRESS", Kind::Host, true},
           {"PORT", Kind::Whole, false, 1, 65535},
@@ -209,6 +220,8 @@ public:
         for (const HardwareIo& io : file_.io) checkIo(io);
     }
 
+    std::vector<ResolvedLink> takeLinks() { return std::move(links_); }
+
 private:
     void error(SourcePos pos, const std::string& id, const std::string& message) {
         diagnostics_.error(pos, id, message);
@@ -258,6 +271,8 @@ private:
             checkSetting(*rule, setting);
         }
         for (const SettingRule& needed : rule->settings) {
+            // A known part already says how many channels there are.
+            if (std::string_view(needed.name) == "CHANNELS" && partOf(section) != nullptr) continue;
             if (needed.isRequired && seen.count(needed.name) == 0 && !section.name.empty()) {
                 error(section.pos, "ATP0705",
                       "'" + section.name + "' needs a " + needed.name + " setting");
@@ -390,7 +405,52 @@ private:
         channels_.emplace(toUpper(channel.name), channel);
     }
 
+    static const TextLiteral* partText(const HardwareSection& section) {
+        const HardwareSetting* setting = find(section, "PART");
+        return setting ? std::get_if<TextLiteral>(&setting->value) : nullptr;
+    }
+
+    static const ModulePart* partOf(const HardwareSection& section) {
+        const TextLiteral* text = section.keyword == "MODULE" ? partText(section) : nullptr;
+        return text ? findModulePart(text->text) : nullptr;
+    }
+
+    // Compares a module with what is known about its part number.
+    void checkPart(const HardwareSection& section) {
+        const TextLiteral* text = partText(section);
+        if (text == nullptr) return;
+        const std::string_view maker = targetOfPart(text->text);
+        if (maker.empty()) return;  // Any other text is only a note.
+        const ModulePart* part = partOf(section);
+        if (part == nullptr) {
+            diagnostics_.warning(text->pos, "ATP0719",
+                                 "'" + text->text + "' is not in the list of modules, so nothing "
+                                 "else about it is checked");
+            return;
+        }
+        if (target_ != nullptr && maker != target_->name) {
+            error(text->pos, "ATP0718",
+                  part->name + " is a module for " + std::string(maker) + ", not " + target_->name);
+        } else if (part->type.empty()) {
+            error(text->pos, "ATP0718", part->name + ": " + part->reason);
+        } else if (part->type != section.type) {
+            error(section.typePos, "ATP0718", part->name + " is a " + part->type + " module");
+        } else if (find(section, "CHANNELS") != nullptr &&
+                   numberOf(section, "CHANNELS") != part->channels) {
+            error(find(section, "CHANNELS")->pos, "ATP0718",
+                  part->name + " has " + std::to_string(part->channels) + " channels");
+        }
+        const HardwareSetting* range = find(section, "RANGE");
+        const auto* value = range ? std::get_if<Value>(&range->value) : nullptr;
+        const auto* word = value ? std::get_if<Reference>(value) : nullptr;
+        if (part->isCurrentOnly && word != nullptr && toUpper(word->name).rfind("V_", 0) == 0) {
+            error(word->pos, "ATP0718",
+                  part->name + " takes only a current; use MA_0_20 or MA_4_20");
+        }
+    }
+
     void addModule(const HardwareSection& section) {
+        checkPart(section);
         const int slot = numberOf(section, "SLOT");
         if (slot > 0) {
             const auto [other, isNew] = slots_.emplace(slot, section.name);
@@ -401,12 +461,17 @@ private:
             }
         }
         const bool isOutput = section.type == "DIGITAL_OUT" || section.type == "ANALOG_OUT";
-        const bool isAnalog = section.type == "ANALOG_IN" || section.type == "ANALOG_OUT";
-        const std::string prefix = std::string(isAnalog ? "A" : "") + (isOutput ? "Q" : "I");
-        for (int i = 1; i <= std::min(numberOf(section, "CHANNELS"), 64); ++i) {
+        const bool isBoth = section.type == "DIGITAL_IO";  // Each terminal can be either.
+        const bool isAnalog = section.type.rfind("DIGITAL", 0) != 0;
+        const std::string prefix =
+            isBoth ? "IO" : std::string(isAnalog ? "A" : "") + (isOutput ? "Q" : "I");
+        const ModulePart* part = partOf(section);
+        const int count = part != nullptr && !part->type.empty() ? part->channels
+                                                                 : numberOf(section, "CHANNELS");
+        for (int i = 1; i <= std::min(count, 64); ++i) {
             Channel channel;
             channel.canRead = !isOutput;
-            channel.canWrite = isOutput;
+            channel.canWrite = isOutput || isBoth;
             channel.isBool = !isAnalog;
             if (isAnalog) channel.number = ElementaryType::Real;
             addChannel(section.name, prefix + std::to_string(i), channel);
@@ -668,7 +733,7 @@ private:
                                          variableName + "', so this output never changes");
             }
         }
-        checkTypes(link, variable, channel);
+        checkTypes(io, link, variable, channel);
     }
 
     void checkSharing(const HardwareIo& io, const HardwareLink& link, const Channel& channel) {
@@ -697,7 +762,9 @@ private:
         }
     }
 
-    void checkTypes(const HardwareLink& link, const ProgramInterface::Variable* variable,
+    // Notes the link if there is nothing wrong with it.
+    void checkTypes(const HardwareIo& io, const HardwareLink& link,
+                    const ProgramInterface::Variable* variable,
                     const std::optional<Channel>& channel) {
         if (link.scale) {
             const HardwareScale& scale = *link.scale;
@@ -747,6 +814,9 @@ private:
                 }
             }
         }
+        if (variable != nullptr) {
+            links_.push_back({io.program.name, variable->name, channel->name, wire, link});
+        }
     }
 
     const HardwareFile& file_;
@@ -759,6 +829,7 @@ private:
     std::map<std::string, Reference> drivers_;    // Which variable drives an output channel.
     std::map<std::string, SourcePos> fed_;        // Variables that come from an input.
     std::map<std::string, bool> directions_;      // Whether a channel is used as an output.
+    std::vector<ResolvedLink> links_;
 };
 
 }  // namespace
@@ -789,7 +860,9 @@ HardwareFile analyzeHardware(std::string_view source,
                              const std::vector<ProgramInterface>* programs,
                              Diagnostics& diagnostics) {
     HardwareFile file = HardwareParser(source, diagnostics).parse();
-    HardwareChecker(file, programs, diagnostics).check();
+    HardwareChecker checker(file, programs, diagnostics);
+    checker.check();
+    file.links = checker.takeLinks();
     return file;
 }
 
@@ -875,17 +948,26 @@ std::string hardwareTemplate(const HardwareTarget& target, const std::string& na
     }
     if (target.channels.empty()) {
         text += "    // Change these to match the rack.\n";
-        const std::pair<const char*, const char*> modules[] = {{"DigitalIn", "DIGITAL_IN"},
-                                                               {"DigitalOut", "DIGITAL_OUT"},
-                                                               {"AnalogIn", "ANALOG_IN"},
-                                                               {"AnalogOut", "ANALOG_OUT"}};
+        const bool hasParts = targetOfPart("UR20-") == target.name;
+        struct Suggestion {
+            const char* name;
+            const char* type;
+            const char* part;
+            const char* setting;
+        };
+        constexpr Suggestion modules[] = {
+            {"DigitalIn", "DIGITAL_IN", "UR20-8DI-P-2W", ""},
+            {"DigitalOut", "DIGITAL_OUT", "UR20-8DO-P", ""},
+            {"AnalogIn", "ANALOG_IN", "UR20-4AI-UI-16", "        RANGE    := MA_4_20;\n"},
+            {"AnalogOut", "ANALOG_OUT", "UR20-4AO-UI-16", "        RANGE    := MA_4_20;\n"}};
         int slot = 0;
-        for (const auto& [module, type] : modules) {
-            const bool isAnalog = type[0] == 'A';
-            text += "    MODULE " + std::string(module) + " : " + type + "\n        SLOT     := " +
-                    std::to_string(++slot) + ";\n        CHANNELS := " + (isAnalog ? "4" : "8") +
-                    ";\n" + (isAnalog ? "        RANGE    := MA_4_20;\n" : "") +
-                    "    END_MODULE\n\n";
+        for (const Suggestion& module : modules) {
+            const std::string part = module.part;
+            text += "    MODULE " + std::string(module.name) + " : " + module.type +
+                    "\n        SLOT     := " + std::to_string(++slot) + ";\n" +
+                    (hasParts ? "        PART     := '" + part + "';\n"
+                              : "        CHANNELS := " + std::string(1, part[5]) + ";\n") +
+                    module.setting + "    END_MODULE\n\n";
         }
     }
 

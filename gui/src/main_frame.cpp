@@ -26,6 +26,9 @@ constexpr int kCommandsWidth = 270;
 
 enum {
     idCompile = wxID_HIGHEST + 1,
+    idSimulate,
+    idPause,
+    idStep,
     idSaveAll,
     idNextTab,
     idPreviousTab,
@@ -82,6 +85,7 @@ MainFrame::MainFrame() : wxFrame(nullptr, wxID_ANY, "Atropos") {
             event.Veto();
             return;
         }
+        stopSimulation();
         Destroy();
     });
 
@@ -117,6 +121,10 @@ void MainFrame::buildMenus() {
     file->Append(wxID_EXIT, "E&xit");
     auto* build = new wxMenu;
     build->Append(idCompile, "&Compile\tF7");
+    auto* simulate = new wxMenu;
+    simulate->Append(idSimulate, "&Start or Stop\tF5");
+    simulate->Append(idPause, "&Pause or Continue\tF6");
+    simulate->Append(idStep, "Run One &Scan\tF10");
     auto* view = new wxMenu;
     view->AppendCheckItem(idCommands, "&Commands\tF4");
     view->AppendSeparator();
@@ -131,6 +139,7 @@ void MainFrame::buildMenus() {
     auto* menus = new wxMenuBar;
     menus->Append(file, "&File");
     menus->Append(build, "&Build");
+    menus->Append(simulate, "&Simulate");
     menus->Append(view, "&View");
     SetMenuBar(menus);
 
@@ -142,6 +151,9 @@ void MainFrame::buildMenus() {
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { editSettings(); }, wxID_PREFERENCES);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { Close(); }, wxID_EXIT);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { compile(); }, idCompile);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { toggleSimulation(); }, idSimulate);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { togglePause(); }, idPause);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { stepSimulation(); }, idStep);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { tabs_->AdvanceSelection(true); }, idNextTab);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { tabs_->AdvanceSelection(false); }, idPreviousTab);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { current()->canvas().zoomIn(); }, idZoomIn);
@@ -165,11 +177,18 @@ void MainFrame::buildLayout() {
             current()->editor().SetFocus();
         });
         buttons->Add(button, 0, wxALL, FromDIP(4));
+        return button;
     };
     addButton("Open", wxID_OPEN);
     addButton("Save", wxID_SAVE);
     addButton("Compile (F7)", idCompile);
-    buttons->AddStretchSpacer();
+    simulateButton_ = addButton("Simulate (F5)", idSimulate);
+    pauseButton_ = addButton("Continue (F6)", idPause);  // The longest it will say.
+    stepButton_ = addButton("Scan (F10)", idStep);
+    state_ = new wxStaticText(root, wxID_ANY, "", wxDefaultPosition, wxDefaultSize,
+                              wxST_NO_AUTORESIZE);
+    state_->SetFont(state_->GetFont().Bold());
+    buttons->Add(state_, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(12));
     addButton("Commands (F4)", idCommands);
     addButton("Settings", wxID_PREFERENCES);
 
@@ -201,6 +220,18 @@ void MainFrame::buildLayout() {
     }
     output_->AddPage(problems_, "Problems");
     output_->AddPage(log_, "Log");
+    variables_ = new VariablesPane(output_);
+    variables_->onHint = [this](const wxString& text) { SetStatusText(text); };
+    variables_->onChanged = [this] { showSimulation(); };
+    output_->AddPage(variables_, "Variables");
+
+    simulator_.onChanged = [this] {
+        if (current() != nullptr) current()->canvas().refreshLive();
+        variables_->refreshValues();
+        showState();
+    };
+    simulator_.onFault = [this](const atropos::RuntimeFault& fault) { showFault(fault); };
+    showState();
 
     rows->SetMinimumPaneSize(FromDIP(80));
     rows->SetSashGravity(1.0);  // The output keeps its height when the window grows.
@@ -226,9 +257,9 @@ void MainFrame::buildLayout() {
         if (current() != nullptr) current()->editor().SetFocus();
     });
     tabs_->Bind(wxEVT_AUINOTEBOOK_PAGE_CLOSE, [this](wxAuiNotebookEvent& event) {
-        if (!documentAt(static_cast<std::size_t>(event.GetSelection()))->confirmClose()) {
-            event.Veto();
-        }
+        Document* document = documentAt(static_cast<std::size_t>(event.GetSelection()));
+        if (!document->confirmClose()) event.Veto();
+        else if (document == simulated_) stopSimulation();
     });
     tabs_->Bind(wxEVT_AUINOTEBOOK_PAGE_CLOSED, [this](wxAuiNotebookEvent&) { afterClosingTab(); });
     problems_->Bind(wxEVT_LIST_ITEM_ACTIVATED, [this](wxListEvent& event) {
@@ -268,6 +299,16 @@ Document* MainFrame::addDocument() {
         wxBell();
     };
     events.readPrograms = [this](const wxString& folder) { return readPrograms(folder); };
+    events.loading = [this](Document& document) {
+        if (document.isLive()) stopSimulation();
+    };
+    events.variableChosen = [this](const atropos::VariableSpot& variable) {
+        const int item = simulator_.simulation()->find(variable.program, variable.name);
+        if (item < 0) return;
+        const bool isFlag = simulator_.simulation()->items()[static_cast<std::size_t>(item)].type ==
+                            atropos::ElementaryType::Bool;
+        SetStatusText(isFlag ? variables_->toggle(item) : variables_->askForValue(item));
+    };
     auto* document = new Document(tabs_, textSize_, events);
 
     CommandDropTarget::Handlers onText;
@@ -325,16 +366,19 @@ atropos::ProjectPrograms MainFrame::readPrograms(const wxString& folder) const {
         if (!document.path().empty()) saved.emplace(document.path().utf8_string(), source);
         if (!folder.empty()) continue;
         atropos::Diagnostics ignored;  // Shown in its own tab.
-        for (auto& program : atropos::programInterfaces(atropos::analyze(source, ignored),
-                                                        document.name().utf8_string())) {
+        atropos::SourceFile file = atropos::analyze(source, ignored);
+        for (auto& program :
+             atropos::programInterfaces(file, document.name().utf8_string())) {
             // Two examples can have the same name. The first one is used.
             const bool isNew = std::none_of(
                 open.programs.begin(), open.programs.end(),
                 [&](const auto& other) { return atropos::sameName(other.name, program.name); });
             if (isNew) open.programs.push_back(std::move(program));
         }
+        open.sources.push_back({"", std::move(file)});
     }
-    return folder.empty() ? open : atropos::readProjectPrograms(folder.utf8_string(), saved);
+    if (folder.empty()) return open;
+    return atropos::readProjectPrograms(folder.utf8_string(), saved);
 }
 
 void MainFrame::openFile(const wxString& path) {
@@ -385,6 +429,7 @@ bool MainFrame::closeAll() {
 
 void MainFrame::closeTab() {
     if (!current()->confirmClose()) return;
+    if (current() == simulated_) stopSimulation();
     tabs_->DeletePage(static_cast<std::size_t>(tabs_->GetSelection()));
     afterClosingTab();
 }
@@ -399,6 +444,7 @@ void MainFrame::showDocument() {
     if (document == nullptr) return;
     // The programs that it refers to may have changed in another tab.
     if (document->isHardware()) document->analyze();
+    if (simulator_.isActive() && !document->isLive() && isSimulated(*document)) showSimulation();
     updateTitle(*document);
     showProblems();
     showCaret();
@@ -463,6 +509,27 @@ void MainFrame::compile() {
             wxString::FromUTF8(problem.message.c_str()) + ".");
         ++errors;
     }
+    const atropos::ProjectSettings settings = readSettings(document, errors);
+    log("  Integer overflow: " + wxString(std::string(nameOf(settings.integerOverflow))));
+
+    for (const atropos::Diagnostic& diagnostic : document.diagnostics()) {
+        log("  " + wxString::FromUTF8(
+                       atropos::format(document.name().utf8_string(), diagnostic).c_str()));
+    }
+    const wxString totals =
+        count(errors, "error") + ", " + count(document.warningCount(), "warning");
+    if (errors > 0) {
+        log(wxString::Format("Compile failed: %s (%ld ms)", totals, elapsed));
+    } else {
+        log(wxString::Format("Source is valid: %s (%ld ms). No program was built: code "
+                             "generation is not available yet. Press F5 to simulate it.",
+                             totals, elapsed));
+    }
+    output_->SetSelection(1);
+    document.editor().SetFocus();  // On Windows, choosing a tab takes the focus with it.
+}
+
+atropos::ProjectSettings MainFrame::readSettings(const Document& document, int& errors) {
     const wxString projectFile = projectFileFor(document.path());
     std::string settingsText;
     if (!projectFile.empty() && wxFileExists(projectFile)) {
@@ -477,29 +544,169 @@ void MainFrame::compile() {
         log("  " + wxString::FromUTF8(
                        atropos::format(projectFile.utf8_string(), diagnostic).c_str()));
     }
-    const std::string overflow(nameOf(settings.integerOverflow));
-    log("  Integer overflow: " + wxString(overflow) +
-        (settingsText.empty() ? " (the default)" : " (from " + projectFile + ")"));
-
-    for (const atropos::Diagnostic& diagnostic : document.diagnostics()) {
-        log("  " + wxString::FromUTF8(
-                       atropos::format(document.name().utf8_string(), diagnostic).c_str()));
-    }
-    const wxString totals =
-        count(errors, "error") + ", " + count(document.warningCount(), "warning");
-    if (errors > 0) {
-        log(wxString::Format("Compile failed: %s (%ld ms)", totals, elapsed));
-    } else {
-        log(wxString::Format("Source is valid: %s (%ld ms). No program was built: code "
-                             "generation is not available yet.",
-                             totals, elapsed));
-    }
-    output_->SetSelection(1);
-    document.editor().SetFocus();  // On Windows, choosing a tab takes the focus with it.
+    return settings;
 }
 
 void MainFrame::log(const wxString& line) {
     log_->AppendText(wxDateTime::Now().FormatISOTime() + "  " + line + "\n");
+}
+
+// ---------------------------------------------------------------------------
+// Simulator
+
+// From a hardware file, everything in its folder runs together, with its I/O. From a
+// program file, only that file runs.
+void MainFrame::startSimulation() {
+    Document& document = *current();
+    document.analyze();
+    int errors = document.errorCount();
+    for (const auto& problem : document.programProblems()) {
+        log("Fix " + wxString::FromUTF8(problem.fileName.c_str()) + " first: " +
+            wxString::FromUTF8(problem.message.c_str()) + ".");
+        ++errors;
+    }
+    const atropos::ProjectSettings settings = readSettings(document, errors);
+    const std::string source = document.editor().source();
+    atropos::Diagnostics ignored;  // The tab already has them.
+    atropos::ProjectPrograms project;
+    atropos::HardwareFile hardware;
+    if (document.isHardware()) {
+        project = readPrograms(document.folder());
+        hardware = atropos::analyzeHardware(source, &project.programs, ignored);
+    } else {
+        project.sources.push_back({document.path().utf8_string(),
+                                   atropos::analyze(source, ignored)});
+        if (errors == 0 && project.sources.front().file.programs.empty()) {
+            log("There is no program to simulate.");
+            ++errors;
+        }
+    }
+    if (errors > 0) {
+        log("Not started. Fix the errors first.");
+        output_->SetSelection(document.errorCount() > 0 ? 0 : 1);
+        return;
+    }
+
+    std::vector<const atropos::SourceFile*> files;
+    simulatedPaths_.clear();
+    for (const atropos::ProjectPrograms::Source& part : project.sources) {
+        files.push_back(&part.file);
+        simulatedPaths_.push_back(part.path);
+    }
+    simulated_ = &document;
+    log("Simulating " + document.name() +
+        (document.isHardware() ? " and the programs in its folder." : ". Its I/O is not included; "
+                                 "for that, start from the hardware file."));
+    auto simulation = std::make_unique<atropos::Simulation>(
+        files, document.isHardware() ? &hardware : nullptr, settings);
+    variables_->show(simulation.get());
+    output_->SetSelection(2);
+    simulator_.start(std::move(simulation));
+    showSimulation();
+    document.editor().SetFocus();
+    SetStatusText("Double-click a contact in the drawing, or a row in Variables, to change it.");
+}
+
+void MainFrame::stopSimulation() {
+    if (!simulator_.isActive()) return;
+    simulated_ = nullptr;
+    variables_->show(nullptr);
+    // Before it is gone, because the tabs still use it.
+    for (std::size_t i = 0; i < tabs_->GetPageCount(); ++i) {
+        if (documentAt(i)->isLive()) documentAt(i)->showLive(nullptr, {});
+    }
+    simulator_.stop();
+    showState();
+    SetStatusText("");
+    log("Simulation stopped.");
+}
+
+void MainFrame::toggleSimulation() {
+    if (simulator_.isActive()) stopSimulation();
+    else startSimulation();
+}
+
+void MainFrame::togglePause() {
+    if (!simulator_.isActive() || simulator_.simulation()->hasStopped()) return;
+    simulator_.setPaused(!simulator_.isPaused());
+    showState();
+}
+
+void MainFrame::stepSimulation() {
+    if (!simulator_.isActive()) return;
+    if (simulator_.isPaused()) simulator_.step();
+    else togglePause();  // The first press only stops the clock.
+}
+
+bool MainFrame::isSimulated(Document& document) const {
+    if (&document == simulated_) return true;
+    if (document.isHardware()) return false;
+    if (document.path().empty()) {
+        // Untitled programs belong to an untitled hardware file.
+        return simulated_ != nullptr && simulated_->isHardware() && simulated_->folder().empty();
+    }
+    return std::any_of(simulatedPaths_.begin(), simulatedPaths_.end(),
+                       [&document](const std::string& path) {
+                           return !path.empty() && wxFileName(wxString::FromUTF8(path.c_str()))
+                                                       .SameAs(wxFileName(document.path()));
+                       });
+}
+
+void MainFrame::showSimulation() {
+    if (!simulator_.isActive()) return;
+    const atropos::LiveValues values = simulator_.liveValues();
+    for (std::size_t i = 0; i < tabs_->GetPageCount(); ++i) {
+        Document& document = *documentAt(i);
+        if (!document.isLive() && isSimulated(document)) {
+            document.showLive(simulator_.simulation(), values);
+        }
+    }
+    current()->canvas().refreshLive();
+    showState();
+}
+
+void MainFrame::showState() {
+    const bool isActive = simulator_.isActive();
+    const bool isFaulted = isActive && simulator_.simulation()->hasStopped();
+    simulateButton_->SetLabel(isActive ? "Stop (F5)" : "Simulate (F5)");
+    pauseButton_->SetLabel(simulator_.isPaused() && !isFaulted ? "Continue (F6)" : "Pause (F6)");
+    pauseButton_->Enable(isActive && !isFaulted);
+    stepButton_->Enable(isActive && !isFaulted);
+    wxString text;
+    if (isActive) {
+        const std::int64_t tenths = simulator_.simulation()->time() / 100'000'000;
+        text = isFaulted               ? "STOPPED BY A FAULT"
+               : simulator_.isPaused() ? "PAUSED"
+                                       : "SIMULATING";
+        text += wxString::Format("   %lld.%lld s", static_cast<long long>(tenths / 10),
+                                 static_cast<long long>(tenths % 10));
+    }
+    if (text == state_->GetLabel()) return;
+    state_->SetForegroundColour(isFaulted               ? theme::error()
+                                : simulator_.isPaused() ? theme::warning()
+                                                        : theme::powered());
+    state_->SetLabel(text);
+}
+
+void MainFrame::showFault(const atropos::RuntimeFault& fault) {
+    const std::string& program = simulator_.simulation()->programName(fault.program);
+    log("Fault in " + wxString::FromUTF8(program.c_str()) +
+        wxString::Format(", line %d: ", fault.pos.line) +
+        wxString::FromUTF8(fault.message.c_str()) +
+        (fault.isStopping ? ". All programs stopped. The outputs are off, or at their ELSE value."
+                          : ". The programs go on. This is logged once."));
+    if (!fault.isStopping) return;
+    output_->SetSelection(1);
+    for (std::size_t i = 0; i < tabs_->GetPageCount(); ++i) {
+        Document& document = *documentAt(i);
+        if (!isSimulated(document)) continue;
+        for (const atropos::Program& other : document.canvas().file().programs) {
+            if (!atropos::sameName(other.name, program)) continue;
+            tabs_->SetSelection(i);
+            document.jumpTo(fault.pos);
+            return;
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

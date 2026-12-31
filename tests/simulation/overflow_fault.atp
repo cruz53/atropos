@@ -1,0 +1,26 @@
+// Overflow stops the program, where it happens.
+//? overflow fault
+
+PROGRAM P
+
+VAR
+    A : INT := 32766;
+    Before, After : DINT;
+END_VAR
+
+ST Math
+    Before := Before + 1;
+    A := A + 1;
+    After := After + 1;
+END_ST
+
+END_PROGRAM
+
+//? scan 10
+//? stopped
+//? fault whole number
+//? expect Before = 2
+//? expect After = 1
+//? reset
+//? scan
+//? expect A = 32767

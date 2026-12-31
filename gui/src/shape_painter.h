@@ -11,7 +11,13 @@ public:
     ShapePainter();
 
     const wxFont& boldFont() const { return boldFont_; }  // The widest font used.
-    void draw(wxGCDC& dc, const atropos::Shape& shape) const;
+    // How a shape looks while the program is being simulated.
+    struct Live {
+        bool isLit = false;
+        wxString value;  // Written after a text.
+    };
+    // 'live' is null for an ordinary drawing.
+    void draw(wxGCDC& dc, const atropos::Shape& shape, const Live* live = nullptr) const;
 
 private:
     // Sized in drawing units, so that text grows and shrinks with everything else.

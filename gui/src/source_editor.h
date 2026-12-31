@@ -41,6 +41,9 @@ public:
     // Set by the owner: which commands explain the words on a line.
     std::function<atropos::CommandSet(int)> commandSetAt;
 
+    // Set by the owner while a program is being simulated: the value of a name on a line.
+    std::function<wxString(int, const std::string&)> valueOf;
+
     int caretLine() { return GetCurrentLine() + 1; }
 
 private:

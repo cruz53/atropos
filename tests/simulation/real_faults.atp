@@ -1,0 +1,31 @@
+// Calculations without a sensible result are recorded, and the program goes on.
+
+PROGRAM P
+
+VAR
+    A, B, C, Big : REAL;
+    D : LREAL;
+    Runs : INT;
+END_VAR
+
+ST Math
+    B := 1.0 / A;
+    C := SQRT(A - 1.0);
+    D := Big * 10.0;
+    Runs := Runs + 1;
+END_ST
+
+END_PROGRAM
+
+//? set Big = 3.0E38
+//? scan 5
+//? expect Runs = 5
+//? fault not a number
+//? fault not a number
+//? fault not a number
+//? set A = 2.0
+//? set Big = 1.0
+//? scan
+//? expect B = 0.5
+//? expect C = 1.0
+//? expect D = 10.0

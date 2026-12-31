@@ -1,0 +1,60 @@
+// Networks and wires.
+
+PROGRAM P
+
+VAR
+    Temp : REAL := 20.0;
+    Speed, Out : REAL;
+    Bypass, Alarm, Start, Stop, Run, NotRun, Copy : BOOL;
+    Delay : TON;
+    Parts : CTUD;
+    Count : INT;
+END_VAR
+
+FBD Control
+
+    NETWORK HighTemp
+        WIRE TooHot := GT(Temp, 80.0);
+        Delay:TON(IN := TooHot, PT := T#30ms);
+        AND(Delay.Q, !Bypass) -> Alarm;
+
+    NETWORK Scale
+        WIRE Sum := ADD(Speed, 1.5, 2.0);
+        LIMIT(0.0, Sum, 60.0) -> Out;
+
+    NETWORK SealIn
+        WIRE Sum := OR(Start, Run);
+        AND(Sum, !Stop) -> Run;
+        !Run -> NotRun -> Copy;
+
+    NETWORK Counting
+        Parts:CTUD(CU := Start, CD := Stop, R := FALSE, PV := 2);
+        Parts.CV -> Count;
+
+END_FBD
+
+END_PROGRAM
+
+//? scan
+//? expect Out = 3.5
+//? expect Copy = TRUE
+//? set Temp = 81.0
+//? set Speed = 100.0
+//? set Start = TRUE
+//? scan 3
+//? expect Alarm = FALSE
+//? expect Out = 60.0
+//? expect Run = TRUE
+//? expect NotRun = FALSE
+//? expect Count = 1
+//? scan
+//? expect Alarm = TRUE
+//? set Bypass = TRUE
+//? set Start = FALSE
+//? set Stop = TRUE
+//? scan
+//? expect Alarm = FALSE
+//? expect Delay.Q = TRUE
+//? expect Run = FALSE
+//? expect Count = 0
+//? expect Parts.QD = TRUE

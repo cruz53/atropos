@@ -34,6 +34,15 @@ struct Problem {
 // fits, or REAL or LREAL.
 ElementaryType typeOfNumber(const std::string& text);
 
+// Arithmetic on two constants gives a constant: "+", "-", "*", "/", or "MOD". If it
+// cannot be worked out, the ID and message say why.
+struct FoldedConstant {
+    std::string text;
+    std::string id;
+    std::string message;
+};
+FoldedConstant foldConstants(const std::string& op, const std::string& a, const std::string& b);
+
 // Finds the one type that all the values can be converted to.
 std::optional<ElementaryType> unify(const std::vector<TypedValue>& values, const std::string& use,
                                     std::vector<Problem>& problems);

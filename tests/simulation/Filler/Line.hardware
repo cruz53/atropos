@@ -1,0 +1,126 @@
+// Inputs, outputs, and what happens when a device stops answering.
+
+HARDWARE Line : ARDUINO_OPTA
+
+    TASK MainTask
+        EVERY := T#20ms;
+        RUN Conveyor;
+        RUN Tank;
+    END_TASK
+
+    ETHERNET Lan
+        DHCP := TRUE;
+    END_ETHERNET
+
+    MODULE Expansion : ANALOG_OUT
+        SLOT := 1;
+        CHANNELS := 2;
+        RANGE := MA_4_20;
+    END_MODULE
+
+    DEVICE Remote : MODBUS_TCP
+        ADDRESS := '192.168.1.20';
+        EVERY   := T#20ms;
+        TIMEOUT := T#200ms;
+        IN  ValveOpen : BOOL AT DISCRETE_INPUT 0;
+        IN  Weight    : INT  AT INPUT_REGISTER 10;
+        IN  Level     : INT  AT INPUT_REGISTER 11;
+        OUT Valve     : BOOL AT COIL 0;
+        OUT Speed     : INT  AT HOLDING_REGISTER 4;
+    END_DEVICE
+
+    IO Tank
+        StartPB   <- Local.I1;
+        StopOK    <- !Local.I2;
+        Pressure  <- Local.I3 SCALE 0.0..10.0 TO 0.0..250.0;
+        Raw       <- Local.I4 SCALE 0.0..10.0 TO 0..1000;
+        Level     <- Remote.Level ELSE -1.5;
+        Weight    <- Remote.Weight;
+        ValveOpen <- Remote.ValveOpen ELSE FALSE;
+        RemoteOK  <- Remote.OK;
+        NoReply   <- Remote.NO_REPLY;
+        Fill      -> Local.Q1;
+        Drain     -> !Remote.Valve ELSE TRUE;
+        SpeedRef  -> Remote.Speed SCALE 0.0..25.0 TO 0..27648;
+        SpeedRef  -> Expansion.AQ1 SCALE 0.0..25.0 TO 4.0..20.0 ELSE 4.0;
+    END_IO
+
+    IO Conveyor
+        Run   <- Local.I1;
+        Motor -> Local.Q2;
+    END_IO
+
+END_HARDWARE
+
+//? scan
+//? expect StopOK = TRUE
+//? expect RemoteOK = TRUE
+//? expect Local.Q1 = FALSE
+//? expect Remote.Valve = FALSE
+//? expect Expansion.AQ1 = 4.0
+//? set Local.I1 = TRUE
+//? set Local.I3 = 5.0
+//? set Local.I4 = 3.3333
+//? set Remote.ValveOpen = TRUE
+//? set Remote.Weight = 1234
+//? set Remote.Level = 7
+//? scan
+//? expect Local.Q1 = TRUE
+//? expect Local.Q2 = TRUE
+//? expect Remote.Valve = TRUE
+//? expect Pressure = 125.0
+//? expect Raw = 333
+//? expect SpeedRef = 12.5
+//? expect Remote.Speed = 13824
+//? expect Expansion.AQ1 = 12.0
+//? expect Level = 7.0
+//? expect Seen = TRUE
+
+// No reply: Weight keeps its last value, and the two with ELSE change.
+//? set Remote.OK = FALSE
+//? expect Remote.NO_REPLY = TRUE
+//? set Remote.Weight = 5
+//? scan
+//? expect RemoteOK = FALSE
+//? expect NoReply = TRUE
+//? expect Weight = 1234
+//? expect Level = -1.5
+//? expect ValveOpen = FALSE
+//? set Remote.OK = TRUE
+//? scan
+//? expect Weight = 5
+//? expect NoReply = FALSE
+
+// Past the end of the range: it stays at the end instead of wrapping.
+//? set Local.I3 = 10000.0
+//? scan
+//? expect Remote.Speed = 32767
+//? set Local.I3 = 0.0
+
+// An input goes back to its real value, unless it is forced.
+//? set StartPB = FALSE
+//? scan
+//? expect StartPB = TRUE
+//? force StartPB = FALSE
+//? scan
+//? expect StartPB = FALSE
+//? expect Local.Q1 = FALSE
+//? release StartPB
+
+// A fault: every output turns off, or takes its ELSE value.
+//? scan
+//? expect Conveyor.Count = 8
+//? set Local.I4 = 0.0
+//? set Trips = 1
+//? scan
+//? stopped
+//? fault division by zero
+//? expect Local.Q1 = FALSE
+//? expect Local.Q2 = FALSE
+//? expect Remote.Valve = TRUE
+//? expect Expansion.AQ1 = 4.0
+//? expect Remote.Speed = 0
+//? reset
+//? expect Local.I1 = TRUE
+//? scan
+//? expect Local.Q1 = TRUE

@@ -23,7 +23,9 @@ constexpr int kMaxCheckedBoxes = 300;  // Larger networks are routed without che
 
 struct InputPin {
     std::string label;  // Inside the box.
-    std::string value;  // Outside the box, unless a wire comes in.
+    Label value;        // Outside the box, unless a wire comes in.
+    std::string variable;  // The one it reads, if any.
+    bool isTrue = false;   // It is the constant TRUE.
     bool isUsed = false;
     bool isInverted = false;
     int sourceBox = -1;  // Where the wire comes from, or -1.
@@ -32,12 +34,12 @@ struct InputPin {
 
 struct Box {
     std::string key;    // Unique in the network.
-    std::string name;   // Above the box: an instance or wire name.
+    Label name;         // Above the box: an instance or wire name.
+    std::string instance;
     std::string title;  // Empty for a plain connection, which has no box.
-    bool isInstance = false;
     std::vector<InputPin> inputs;
     std::vector<std::string> outputs;  // Labels inside the box.
-    std::vector<std::string> targets;  // Variables driven by the first output.
+    std::vector<Label> targets;        // Variables driven by the first output.
     SourcePos pos;
     SourcePos end;
 
@@ -55,7 +57,7 @@ struct Box {
         const int row = static_cast<int>(pin) * kLineHeight + kLineHeight / 2;
         return y + row + (isPlain() ? 0 : kLineHeight);
     }
-    int topSpace() const { return name.empty() ? 0 : kLineHeight; }
+    int topSpace() const { return name.text.empty() ? 0 : kLineHeight; }
 };
 
 struct Segment {
@@ -87,8 +89,12 @@ bool looksConnected(const Segment& a, const Segment& b) {
 
 class NetworkDrawer {
 public:
-    NetworkDrawer(const MeasureText& measure, const Layout& layout, std::string keyPrefix)
-        : measure_(measure), layout_(layout), keyPrefix_(std::move(keyPrefix)) {}
+    NetworkDrawer(const MeasureText& measure, const Labels& labels, const Layout& layout,
+                  std::string keyPrefix)
+        : measure_(measure),
+          labels_(labels),
+          layout_(layout),
+          keyPrefix_(std::move(keyPrefix)) {}
 
     Drawn draw(const FbdNetwork& network) {
         for (const FbdStatement& statement : network.statements) addBox(statement);
@@ -118,6 +124,7 @@ public:
         }
         std::vector<Shape> shapes = wireShapes();
         for (const Box& box : boxes_) drawBox(box, shapes);
+        drawn.item.powers = powers_.take();
         append(drawn.item.shapes, std::move(shapes), left, top);
 
         for (const Box& box : boxes_) {
@@ -156,13 +163,14 @@ private:
         box.end = statement.end;
         const int index = static_cast<int>(boxes_.size());
         if (const auto* made = std::get_if<FbdWire>(&statement.node)) {
-            box.name = made->name;
+            box.name = labels_.isLive() ? labels_.withValue(made->name + "  ", statement.pos)
+                                        : Label{made->name, {}, false, made->name};
             addFunction(box, made->function);
             wires_[toUpper(made->name)] = index;
             box.key = uniqueKey(made->name);
         } else if (const auto* block = std::get_if<FbdBlock>(&statement.node)) {
-            box.name = block->instance;
-            box.isInstance = true;
+            box.name = {block->instance, {}, false, block->instance};
+            box.instance = block->instance;
             box.title = block->type;
             addBlockPins(box, *block);
             instances_[toUpper(block->instance)] = index;
@@ -174,7 +182,9 @@ private:
             } else {
                 box.inputs.push_back(makePin("", std::get<FbdInput>(output.source)));
             }
-            for (const Reference& target : output.targets) box.targets.push_back(target.name);
+            for (const Reference& target : output.targets) {
+                box.targets.push_back(labels_.of(Value(target)));
+            }
             box.key = uniqueKey(output.targets.front().name);
         }
         boxes_.push_back(std::move(box));
@@ -216,9 +226,11 @@ private:
         pin.label = label;
         pin.isUsed = true;
         pin.isInverted = input.inverted;
-        pin.value = toText(input.value);
+        pin.value = labels_.of(input.value);
+        if (const auto* flag = std::get_if<BoolLiteral>(&input.value)) pin.isTrue = flag->value;
         const auto* variable = std::get_if<Reference>(&input.value);
         if (variable == nullptr) return pin;
+        pin.variable = variable->name;
 
         // A wire, or an output of a block further up, comes in as a line. Anything else
         // is shown by name. That includes feedback, so the one-scan delay is visible.
@@ -259,14 +271,14 @@ private:
         for (const InputPin& pin : box.inputs) {
             inputWidth = std::max(inputWidth, measure_(pin.label));
             if (pin.isUsed && pin.sourceBox < 0) {
-                valueWidth = std::max(valueWidth, measure_(pin.value) + kLabelGap);
+                valueWidth = std::max(valueWidth, measure_(pin.value.widest) + kLabelGap);
             }
         }
-        for (const std::string& label : box.outputs) {
-            outputWidth = std::max(outputWidth, measure_(label));
+        for (std::size_t i = 0; i < box.outputs.size(); ++i) {
+            outputWidth = std::max(outputWidth, measure_(outputLabel(box, i).widest));
         }
-        for (const std::string& target : box.targets) {
-            targetWidth = std::max(targetWidth, measure_(target) + kLabelGap);
+        for (const Label& target : box.targets) {
+            targetWidth = std::max(targetWidth, measure_(target.widest) + kLabelGap);
         }
         if (box.isPlain()) {
             box.width = 2 * kLead;
@@ -283,7 +295,7 @@ private:
             kLineHeight * static_cast<int>(box.targets.size() + 1) + 4;
         box.height = std::max(box.height, targetHeight);
         box.leftSpace = kLead + valueWidth;
-        box.rightSpace = std::max(kLead + targetWidth, measure_(box.name) - box.width);
+        box.rightSpace = std::max(kLead + targetWidth, measure_(box.name.widest) - box.width);
     }
 
     void placeBoxes(bool addSpace) {
@@ -485,10 +497,16 @@ private:
         }
     }
 
-    std::vector<Shape> wireShapes() const {
+    std::vector<Shape> wireShapes() {
         std::vector<Shape> shapes;
+        const auto signal = [](const Segment& part) { return static_cast<std::size_t>(part.signal); };
+        std::vector<int> powerOf(signals_.size());  // By signal.
+        for (const auto& [output, number] : signals_) {
+            powerOf[static_cast<std::size_t>(number)] =
+                powers_.of(at(output.first).pos, output.second);
+        }
         for (const Segment& part : segments_) {
-            shapes.push_back(wire(part.x, part.y, part.x2, part.y2));
+            shapes.push_back(lit(wire(part.x, part.y, part.x2, part.y2), powerOf[signal(part)]));
             shapes.back().signal = part.signal;
         }
         if (!isChecked_) return shapes;
@@ -510,17 +528,35 @@ private:
                 if (goesLeft + goesRight + goesUp + goesDown >= 3) dots[{x, y}] = part.signal;
             }
         }
-        for (const auto& [point, signal] : dots) {
+        for (const auto& [point, number] : dots) {
             shapes.push_back(
-                line(Shape::Kind::Dot, point.first, point.second, point.first, point.second));
-            shapes.back().signal = signal;
+                lit(line(Shape::Kind::Dot, point.first, point.second, point.first, point.second),
+                    powerOf[static_cast<std::size_t>(number)]));
+            shapes.back().signal = number;
         }
         return shapes;
     }
 
     // ----- Boxes
 
-    void drawBox(const Box& box, std::vector<Shape>& shapes) const {
+    // Inside the box. In a live picture, a number shows its value there.
+    Label outputLabel(const Box& box, std::size_t pin) const {
+        const std::string& name = box.outputs[pin];
+        if (!box.instance.empty()) {
+            const Label label = labels_.withValue(name + " = ", box.instance + "." + name);
+            if (label.showsValue) return label;
+        }
+        return {name, {}, false, name};
+    }
+
+    // The power on the wire that goes into a pin, before any circle.
+    int inputPower(const InputPin& pin) {
+        if (pin.sourceBox >= 0) return powers_.of(at(pin.sourceBox).pos, pin.sourcePin);
+        if (!pin.variable.empty()) return powers_.of(pin.variable);
+        return pin.isTrue ? powers_.always() : -1;
+    }
+
+    void drawBox(const Box& box, std::vector<Shape>& shapes) {
         const int right = box.x + box.width;
         if (!box.isPlain()) {
             shapes.push_back(
@@ -528,9 +564,10 @@ private:
             shapes.push_back(text((box.x + right) / 2, box.y + kLineHeight / 2 + 1, box.title,
                                   Shape::Align::Center, Shape::Role::Title));
         }
-        if (!box.name.empty()) {
+        if (!box.name.text.empty()) {
             shapes.push_back(text(box.x, box.y - kLineHeight / 2, box.name, Shape::Align::Left,
-                                  box.isInstance ? Shape::Role::Name : Shape::Role::RungName));
+                                  box.instance.empty() ? Shape::Role::RungName
+                                                       : Shape::Role::Name));
         }
         for (std::size_t i = 0; i < box.inputs.size(); ++i) {
             const InputPin& pin = box.inputs[i];
@@ -538,14 +575,15 @@ private:
             shapes.push_back(text(box.x + kBoxPadding, y, pin.label, Shape::Align::Left,
                                   Shape::Role::Detail));
             if (!pin.isUsed) continue;
+            const int power = inputPower(pin);
             const int start = box.isPlain() ? box.x : box.x - kLead;
             const int stop = box.isPlain() ? right : box.x;
             if (pin.isInverted) {
                 const int circle = stop - kCircleRadius;
-                shapes.push_back(wire(start, y, circle - kCircleRadius, y));
+                shapes.push_back(lit(wire(start, y, circle - kCircleRadius, y), power));
                 shapes.push_back(line(Shape::Kind::Circle, circle, y, circle, y));
             } else {
-                shapes.push_back(wire(start, y, stop, y));
+                shapes.push_back(lit(wire(start, y, stop, y), power));
             }
             if (pin.sourceBox < 0) {
                 shapes.push_back(text(start - kLabelGap, y, pin.value, Shape::Align::Right,
@@ -554,23 +592,31 @@ private:
         }
         for (std::size_t i = 0; i < box.outputs.size(); ++i) {
             const int y = box.pinY(i);
-            shapes.push_back(text(right - kBoxPadding, y, box.outputs[i], Shape::Align::Right,
+            shapes.push_back(text(right - kBoxPadding, y, outputLabel(box, i), Shape::Align::Right,
                                   Shape::Role::Detail));
             const std::pair<int, int> output{indexOf(box), static_cast<int>(i)};
             if (signals_.count(output) != 0 || (i == 0 && !box.targets.empty())) {
-                shapes.push_back(wire(right, y, right + kLead, y));
+                shapes.push_back(lit(wire(right, y, right + kLead, y),
+                                     powers_.of(box.pos, static_cast<int>(i))));
             }
         }
         const int end = box.isPlain() ? right : right + kLead;
+        // What the targets get. A connection without a box has no output of its own.
+        int power = powers_.of(box.pos);
+        if (box.isPlain()) {
+            const InputPin& pin = box.inputs.front();
+            power = inputPower(pin);
+            if (pin.isInverted) power = powers_.of(box.targets.front().live.variable);
+        }
         for (std::size_t i = 0; i < box.targets.size(); ++i) {
             const int y = box.pinY(i);
             shapes.push_back(text(end + kLabelGap, y, box.targets[i], Shape::Align::Left,
                                   Shape::Role::Name));
-            if (i > 0) shapes.push_back(wire(end - 6, y, end, y));
+            if (i > 0) shapes.push_back(lit(wire(end - 6, y, end, y), power));
         }
         if (box.targets.size() > 1) {
             shapes.push_back(
-                wire(end - 6, box.pinY(0), end - 6, box.pinY(box.targets.size() - 1)));
+                lit(wire(end - 6, box.pinY(0), end - 6, box.pinY(box.targets.size() - 1)), power));
         }
     }
 
@@ -580,6 +626,8 @@ private:
     static std::size_t column(const Box& box) { return static_cast<std::size_t>(box.column); }
 
     const MeasureText& measure_;
+    const Labels& labels_;
+    Powers powers_;
     const Layout& layout_;
     std::string keyPrefix_;
     std::vector<Box> boxes_;  // In source order.
@@ -599,8 +647,8 @@ private:
 }  // namespace
 
 Drawn drawNetwork(const FbdNetwork& network, const std::string& keyPrefix,
-                  const MeasureText& measure, const Layout& layout) {
-    return NetworkDrawer(measure, layout, keyPrefix + "." + network.name).draw(network);
+                  const MeasureText& measure, const Labels& labels, const Layout& layout) {
+    return NetworkDrawer(measure, labels, layout, keyPrefix + "." + network.name).draw(network);
 }
 
 }  // namespace atropos::drawing

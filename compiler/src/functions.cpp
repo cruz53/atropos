@@ -1,7 +1,11 @@
 #include "functions.h"
 
+#include <cstdlib>
+#include <limits>
+#include <locale>
 #include <map>
 #include <set>
+#include <sstream>
 
 #include "catalog.h"
 
@@ -79,7 +83,55 @@ void require(const TypedValue& value, ElementaryType type, const std::string& us
     }
 }
 
+// Works out whole-number arithmetic on constants. Returns false if it does not fit.
+bool foldWhole(const std::string& op, long long a, long long b, long long& result) {
+    if (op == "+") return !__builtin_add_overflow(a, b, &result);
+    if (op == "-") return !__builtin_sub_overflow(a, b, &result);
+    if (op == "*") return !__builtin_mul_overflow(a, b, &result);
+    if (b == 0 || (a == std::numeric_limits<long long>::min() && b == -1)) return false;
+    result = op == "/" ? a / b : a % b;
+    return true;
+}
+
+double toDouble(const std::string& text) {
+    std::istringstream stream(text);
+    stream.imbue(std::locale::classic());
+    double value = 0;
+    stream >> value;
+    return value;
+}
+
 }  // namespace
+
+FoldedConstant foldConstants(const std::string& op, const std::string& a, const std::string& b) {
+    if (isWholeNumber(a) && isWholeNumber(b)) {
+        if ((op == "/" || op == "MOD") && b.find_first_not_of("-0") == std::string::npos) {
+            return {"", "ATP0417", "division by zero"};
+        }
+        long long result = 0;
+        const bool fits = checkLiteral(NumberLiteral{a, {}}, ElementaryType::Lint).id.empty() &&
+                          checkLiteral(NumberLiteral{b, {}}, ElementaryType::Lint).id.empty();
+        if (!fits || !foldWhole(op, std::strtoll(a.c_str(), nullptr, 10),
+                                std::strtoll(b.c_str(), nullptr, 10), result)) {
+            return {"", "ATP0405", "the result of this constant is too large"};
+        }
+        return {std::to_string(result), "", ""};
+    }
+    if (op == "MOD") return {"", "ATP0404", "MOD needs whole numbers"};
+    const double x = toDouble(a);
+    const double y = toDouble(b);
+    const double result = op == "+" ? x + y : op == "-" ? x - y : op == "*" ? x * y : x / y;
+    std::ostringstream stream;
+    stream.imbue(std::locale::classic());
+    stream.precision(std::numeric_limits<double>::max_digits10);
+    stream << result;
+    std::string text = stream.str();
+    if (text.find_first_not_of("0123456789-+.eE") != std::string::npos) {
+        return {"", "ATP0405", "the result of this constant is not a number"};
+    }
+    if (isWholeNumber(text)) text += ".0";
+    return {text, "", ""};
+}
 
 ElementaryType typeOfNumber(const std::string& text) {
     const Value literal = NumberLiteral{text, {}};

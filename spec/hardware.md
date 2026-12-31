@@ -118,15 +118,30 @@ An I/O module that is attached to the controller.
 |---|---|---|
 | `DIGITAL_IN` | `Name.I1`, `Name.I2`, … | `BOOL` |
 | `DIGITAL_OUT` | `Name.Q1`, … | `BOOL` |
+| `DIGITAL_IO` | `Name.IO1`, …; each is an input or an output, by how it is linked | `BOOL` |
 | `ANALOG_IN` | `Name.AI1`, … | `REAL`, in volts or milliamps |
 | `ANALOG_OUT` | `Name.AQ1`, … | `REAL`, in volts or milliamps |
+| `TEMPERATURE_IN` | `Name.AI1`, … | `REAL`, in degrees C |
 
-`SLOT` and `CHANNELS` are required. Slot 1 is next to the controller, and channel 1 is the
-first on the module, whatever number is printed on it. `PART` is a note of the part number
-and has no effect.
+`SLOT` is required, and so is `CHANNELS` unless the part is known. Slot 1 is next to the
+controller, and channel 1 is the first on the module, whatever number is printed on it.
+
+`PART` is the maker's part number:
+
+```hardware
+MODULE Buttons : DIGITAL_IN
+    SLOT := 1;
+    PART := 'UR20-16DI-P';
+END_MODULE
+```
+
+If the compiler knows the part, it fills in `CHANNELS` and checks the kind of module. The
+Weidmüller u-remote modules are known (§6.3). For any other part, the text is only a note.
 
 Analog modules also need `RANGE`: `V_0_10`, `V_10_10` (-10 to 10 V), `MA_0_20`, or
-`MA_4_20`.
+`MA_4_20`. Temperature modules need `SENSOR`: `PT100`, `PT1000`, `NI100`, `NI1000`, or a
+thermocouple from `TC_B`, `TC_E`, `TC_J`, `TC_K`, `TC_N`, `TC_R`, `TC_S`, and `TC_T`.
+Whether a certain module takes that sensor is not checked.
 
 ### 4.5 DEVICE
 
@@ -171,6 +186,20 @@ These can be linked to a `BOOL` like any input:
 | `Module.OK` | The module is present and matches this file |
 | `Module.FAULT` | The module reports a problem |
 
+### 4.7 Device Files
+
+Makers publish files that describe their devices: EDS for EtherNet/IP and CANopen, ESI for
+EtherCAT, GSDML for PROFINET, and IODD for IO-Link. Each one is about a device **on that
+network**. It says how a master on the network talks to the device, so it helps only once
+Atropos can be that master.
+
+The plan is that the user takes the file from the maker and names it in the `DEVICE`, and
+its channels then come from there. The project does not ship these files, because they
+belong to the makers.
+
+Modules that are attached to a controller do not need them. The controller's own software
+already knows the modules, and `PART` tells Atropos about the channels.
+
 ## 5. I/O Links
 
 `IO Tank` holds the links for the Program `Tank`. The arrow shows which way the value
@@ -190,7 +219,8 @@ and otherwise analog.
 
 `SCALE a..b TO c..d` converts a number in a straight line. The first range is what goes
 in, in the direction of the arrow, and the second is what comes out. Values beyond a range
-are not limited. The result is rounded if it goes into a whole number. Without `SCALE`,
+are not limited. The result is rounded if it goes into a whole number, and stops at the end
+of its type instead of wrapping. Without `SCALE`,
 the types shall convert as in `type-system.md` §4.
 
 ### 5.1 When Values Move
@@ -228,7 +258,7 @@ None of this is a safety function.
 
 | Name | Controller | I/O of its own |
 |---|---|---|
-| `SIMULATOR` | None; runs in the application | `I1`–`I32`, `Q1`–`Q32`, `AI1`–`AI8`, `AQ1`–`AQ8` |
+| `SIMULATOR` | None. It is for a project without hardware; every other target can be simulated as well (`simulation.md`). | `I1`–`I32`, `Q1`–`Q32`, `AI1`–`AI8`, `AQ1`–`AQ8` |
 | `ARDUINO_OPTA` | Arduino Opta | `I1`–`I8` (digital, or 0 to 10 V), relays `Q1`–`Q4` |
 | `ARDUINO_UNO_Q` | Arduino UNO Q | `D0`–`D13`, `A0`–`A5`; 3.3 V pins |
 | `ARDUINO_VENTUNO_Q` | Arduino VENTUNO Q | `D0`–`D13`, `A0`–`A5`; 3.3 V pins |
@@ -261,6 +291,20 @@ The pins are not PLC terminals. They work at 3.3 V, and two of them do not toler
 5 V ([3]). Field wiring needs interface modules.
 
 ### 6.3 Weidmüller
+
+Every module in Weidmüller's own table of March 2025 ([6]) is known by its part number:
+
+| Modules | Support |
+|---|---|
+| Digital inputs and outputs, relays, and the mixed digital module | `DIGITAL_IN`, `DIGITAL_OUT`, `DIGITAL_IO` |
+| Analog inputs and outputs, including HART inputs as plain 4 to 20 mA | `ANALOG_IN`, `ANALOG_OUT` |
+| Resistance thermometers and thermocouples | `TEMPERATURE_IN` |
+| Counters, encoders, PWM, motors, strain gauges, power meters, serial ports, CAN, IO-Link | Not yet; the compiler says so |
+| Safety modules | Refused. Atropos is not for safety functions. |
+| Power feed and distribution | They have no signals, so they are not listed in the file |
+
+None of this has run on a real rack yet. Whether a power feed module takes up a slot number
+has to be checked there too.
 
 An app can reach the I/O through the Data Hub, which has an event-based interface for
 apps on the device and an HTTP interface that also works from outside ([4]). Before
@@ -321,5 +365,6 @@ Read on 2026-12-30.
 * [3] [UNO Q pinout](https://docs.arduino.cc/resources/pinouts/ABX00162-full-pinout.pdf)
 * [4] [Weidmüller Data Hub interfaces](https://support.weidmueller.com/online-documentation/latest/312416/en-GB/142279051.html)
 * [5] [Arduino on its new terms](https://www.hackster.io/news/arduino-clarifies-terms-and-conditions-following-backlash-anything-that-was-open-stays-open-645e9ee9a51e)
+* [6] [Weidmüller, which modules work with which couplers](https://assets.dam.weidmueller.com/assets/api/4cdbb16f-ad01-4cad-9aef-054439ea153c/Original/Combinability_of_UR20.pdf)
 * [Arduino Opta datasheet](https://docs.rs-online.com/41f7/A700000016171928.pdf)
 * [WAGO CC100 datasheet](https://www.wago.com/751-9301)

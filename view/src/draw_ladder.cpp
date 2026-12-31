@@ -19,6 +19,7 @@ struct Piece {
     int width = 0;
     int above = 0;  // Space needed above the wire.
     int below = 0;  // Space needed below the wire.
+    int out = -1;   // The power that leaves on the right.
     std::vector<Shape> shapes;
     std::vector<Slot> slots;
 };
@@ -35,11 +36,17 @@ void place(std::vector<Shape>& shapes, std::vector<Slot>& slots, Piece&& piece, 
 
 class Drawer {
 public:
-    explicit Drawer(const MeasureText& measure) : measure_(measure) {}
+    Drawer(const MeasureText& measure, const Labels& labels, Powers& powers)
+        : measure_(measure), labels_(labels), powers_(powers) {}
 
-    Piece draw(const Expression& expression) const {
-        if (const auto* chain = std::get_if<Chain>(&expression.node)) return drawChain(*chain);
-        Piece piece = drawElement(expression);
+    // 'in' is the power that enters on the left.
+    Piece draw(const Expression& expression, int in) const {
+        if (const auto* chain = std::get_if<Chain>(&expression.node)) {
+            return drawChain(*chain, in);
+        }
+        const int out = powers_.of(expression.pos);
+        Piece piece = drawElement(expression, in, out);
+        piece.out = out;
         Slot slot;
         slot.y = -piece.above;
         slot.width = piece.width;
@@ -50,43 +57,50 @@ public:
         return piece;
     }
 
-    Piece drawElement(const Expression& expression) const {
+    Piece drawElement(const Expression& expression, int in, int out) const {
         if (const auto* contact = std::get_if<Contact>(&expression.node)) {
             return drawSymbol(contact->normallyClosed ? Shape::Kind::ClosedContact
                                                       : Shape::Kind::OpenContact,
-                              kContactHalfWidth, contact->variable.name, "");
+                              kContactHalfWidth, contact->variable.name, "",
+                              contact->normallyClosed, in, out);
         }
         if (const auto* call = std::get_if<FunctionBlockCall>(&expression.node)) {
-            return drawCall(*call, true);
+            return drawCall(*call, in, out);
         }
         const auto& comparison = std::get<Comparison>(expression.node);
         return drawBox("", comparison.name, "", "",
-                       {toText(comparison.left), toText(comparison.right)}, true);
+                       {labels_.of(comparison.left), labels_.of(comparison.right)}, in, out);
     }
 
-    Piece draw(const Target& target) const {
+    Piece draw(const Target& target, int in) const {
         if (const auto* coil = std::get_if<Coil>(&target)) {
             const char* letter = coil->kind == Coil::Kind::Set     ? "S"
                                  : coil->kind == Coil::Kind::Reset ? "R"
                                                                    : "";
-            return drawSymbol(Shape::Kind::Coil, kCoilHalfWidth, coil->variable.name, letter);
+            return drawSymbol(Shape::Kind::Coil, kCoilHalfWidth, coil->variable.name, letter,
+                              false, in, in);
         }
         if (const auto* call = std::get_if<FunctionBlockCall>(&target)) {
-            return drawCall(*call, false);
+            return drawCall(*call, in, kNoWire);
         }
         const auto& move = std::get<MoveAction>(target);
         return drawBox("", "MOVE", "", "",
-                       {"From: " + toText(move.source), "To: " + move.destination.name}, false);
+                       {labels_.of(move.source, "From: "),
+                        labels_.of(Value(move.destination), "To: ")},
+                       in, kNoWire);
     }
 
 private:
+    static constexpr int kNoWire = -2;  // Nothing leaves on the right.
+
     // Power-flow binding: a series term goes to the right of everything so far, and
     // a parallel term becomes a branch below everything so far.
-    Piece drawChain(const Chain& chain) const {
-        Piece soFar = draw(*chain.first);
+    Piece drawChain(const Chain& chain, int in) const {
+        Piece soFar = draw(*chain.first, in);
         for (std::size_t i = 0; i < chain.links.size();) {
             if (chain.links[i].kind == Link::Kind::Series) {
-                Piece next = draw(*chain.links[i].term);
+                Piece next = draw(*chain.links[i].term, soFar.out);
+                soFar.out = next.out;
                 const int nextWidth = next.width;
                 const int nextAbove = next.above;
                 const int nextBelow = next.below;
@@ -102,19 +116,22 @@ private:
             branches.push_back(std::move(soFar));
             while (i < chain.links.size() && chain.links[i].kind == Link::Kind::Parallel) {
                 const Expression& term = *chain.links[i].term;
-                branches.push_back(draw(term));
+                branches.push_back(draw(term, in));
                 if (!std::holds_alternative<Chain>(term.node)) {
                     branches.back().slots.front().isBranch = true;
                 }
                 ++i;
             }
-            soFar = stackBranches(std::move(branches));
+            soFar = stackBranches(std::move(branches), in);
         }
         return soFar;
     }
 
-    static Piece stackBranches(std::vector<Piece> branches) {
+    Piece stackBranches(std::vector<Piece> branches, int in) const {
         Piece result;
+        std::vector<int> outs;
+        for (const Piece& branch : branches) outs.push_back(branch.out);
+        result.out = powers_.anyOf(outs);
         for (const Piece& branch : branches) result.width = std::max(result.width, branch.width);
         result.width += 2 * kJunction;
         result.above = branches.front().above;
@@ -123,53 +140,62 @@ private:
         for (std::size_t i = 0; i < branches.size(); ++i) {
             Piece& branch = branches[i];
             if (i > 0) y += branches[i - 1].below + kBranchGap + branch.above;
-            result.shapes.push_back(wire(0, y, kJunction, y));
-            result.shapes.push_back(wire(kJunction + branch.width, y, result.width, y));
+            result.shapes.push_back(lit(wire(0, y, kJunction, y), in));
+            result.shapes.push_back(
+                lit(wire(kJunction + branch.width, y, result.width, y), branch.out));
             place(result.shapes, result.slots, std::move(branch), kJunction, y);
         }
         result.below = y + branches.back().below;
-        result.shapes.push_back(wire(0, 0, 0, y));
-        result.shapes.push_back(wire(result.width, 0, result.width, y));
+        result.shapes.push_back(lit(wire(0, 0, 0, y), in));
+        result.shapes.push_back(lit(wire(result.width, 0, result.width, y), result.out));
         return result;
     }
 
     // A contact or coil with its name above it.
     Piece drawSymbol(Shape::Kind kind, int halfWidth, const std::string& name,
-                     const std::string& letter) const {
+                     const std::string& letter, bool isInverted, int in, int out) const {
         Piece piece;
         piece.width = std::max(measure_(name) + kLead, 2 * (halfWidth + kLead));
         piece.above = kSymbolHalfHeight + kLineHeight;
         piece.below = kSymbolHalfHeight + 2;
         const int center = piece.width / 2;
-        piece.shapes.push_back(wire(0, 0, center - halfWidth, 0));
-        piece.shapes.push_back(wire(center + halfWidth, 0, piece.width, 0));
-        Shape symbol = line(kind, center, 0, center, 0);
+        piece.shapes.push_back(lit(wire(0, 0, center - halfWidth, 0), in));
+        piece.shapes.push_back(lit(wire(center + halfWidth, 0, piece.width, 0), out));
+        Shape symbol = lit(line(kind, center, 0, center, 0), powers_.of(name, isInverted));
         symbol.text = letter;
         piece.shapes.push_back(symbol);
-        piece.shapes.push_back(text(center, -kSymbolHalfHeight - kLineHeight / 2, name,
+        piece.shapes.push_back(text(center, -kSymbolHalfHeight - kLineHeight / 2,
+                                    Label{name, {name, {}, 0}, false, name},
                                     Shape::Align::Center, Shape::Role::Name));
         return piece;
     }
 
-    Piece drawCall(const FunctionBlockCall& call, bool continues) const {
+    Piece drawCall(const FunctionBlockCall& call, int in, int out) const {
         const StandardFunctionBlock* block = findStandardFunctionBlock(call.type);
         const std::string input = block ? std::string(block->powerInput.name) : "";
         const std::string output = block ? std::string(block->powerOutput().name) : "";
-        std::vector<std::string> rows;
+        std::vector<Label> rows;
         for (const Parameter& parameter : call.parameters) {
-            rows.push_back(parameter.name + ": " + toText(parameter.value));
+            rows.push_back(labels_.of(parameter.value, parameter.name + ": "));
         }
-        return drawBox(call.instance, call.type, input, output, rows, continues);
+        if (block != nullptr && labels_.isLive()) {
+            for (const Pin& pin : block->outputs) {
+                const std::string name(pin.name);
+                const Label row = labels_.withValue(name + " = ", call.instance + "." + name);
+                if (row.showsValue) rows.push_back(row);
+            }
+        }
+        return drawBox(call.instance, call.type, input, output, rows, in, out);
     }
 
     // A box with an optional name above it. If it has pins, they sit level with the
     // wire and the title goes above them; otherwise the title is level with the wire.
     Piece drawBox(const std::string& name, const std::string& title, const std::string& input,
-                  const std::string& output, const std::vector<std::string>& rows,
-                  bool continues) const {
+                  const std::string& output, const std::vector<Label>& rows, int in,
+                  int out) const {
         const bool hasPins = !input.empty();
         int inner = std::max(measure_(title), measure_(input) + 3 * kBoxPadding + measure_(output));
-        for (const std::string& row : rows) inner = std::max(inner, measure_(row));
+        for (const Label& row : rows) inner = std::max(inner, measure_(row.widest));
         inner = std::max(inner, measure_(name));
 
         const int left = kLead;
@@ -183,8 +209,8 @@ private:
         piece.above = -top + (name.empty() ? 2 : kLineHeight);
         piece.below = bottom + 2;
         piece.shapes.push_back(line(Shape::Kind::Box, left, top, right, bottom));
-        piece.shapes.push_back(wire(0, 0, left, 0));
-        if (continues) piece.shapes.push_back(wire(right, 0, piece.width, 0));
+        piece.shapes.push_back(lit(wire(0, 0, left, 0), in));
+        if (out != kNoWire) piece.shapes.push_back(lit(wire(right, 0, piece.width, 0), out));
         if (!name.empty()) {
             piece.shapes.push_back(text(center, top - kLineHeight / 2, name, Shape::Align::Center,
                                         Shape::Role::Name));
@@ -198,7 +224,7 @@ private:
                                         Shape::Role::Detail));
         }
         int y = kLineHeight;
-        for (const std::string& row : rows) {
+        for (const Label& row : rows) {
             piece.shapes.push_back(
                 text(left + kBoxPadding, y, row, Shape::Align::Left, Shape::Role::Detail));
             y += kLineHeight;
@@ -207,6 +233,8 @@ private:
     }
 
     const MeasureText& measure_;
+    const Labels& labels_;
+    Powers& powers_;
 };
 
 // The two halves of a rung, before the right rail is placed.
@@ -224,11 +252,14 @@ struct RungPieces {
 
 }  // namespace
 
-Drawn drawRung(const Rung& rung, const MeasureText& measure, int pictureWidth) {
+Drawn drawRung(const Rung& rung, const MeasureText& measure, const Labels& labels,
+               int pictureWidth) {
     const int left = kMargin;
     const int right = pictureWidth - kMargin;
     const int contentTop = kLineHeight + 6;
 
+    Powers powers;
+    const int rail = powers.always();
     Drawn drawn;
     PictureItem& item = drawn.item;
     std::vector<Shape>& shapes = item.shapes;
@@ -243,10 +274,13 @@ Drawn drawRung(const Rung& rung, const MeasureText& measure, int pictureWidth) {
                               Shape::Align::Left, Shape::Role::Error));
         item.height = contentTop + kLineHeight + kItemPadding;
     } else {
-        const Drawer drawer(measure);
+        const Drawer drawer(measure, labels, powers);
         RungPieces pieces;
-        pieces.condition = drawer.draw(*rung.condition);
-        for (const Target& target : rung.targets) pieces.targets.push_back(drawer.draw(target));
+        pieces.condition = drawer.draw(*rung.condition, rail);
+        const int power = pieces.condition.out;
+        for (const Target& target : rung.targets) {
+            pieces.targets.push_back(drawer.draw(target, power));
+        }
         drawn.width = pieces.width() + 2 * kMargin;
 
         const int axis =
@@ -257,20 +291,20 @@ Drawn drawRung(const Rung& rung, const MeasureText& measure, int pictureWidth) {
         // Targets end at the right rail. If there are several, they hang from one
         // vertical wire.
         const int split = right - pieces.targetWidth() - kJunction;
-        shapes.push_back(wire(left + pieces.condition.width, axis, split, axis));
+        shapes.push_back(lit(wire(left + pieces.condition.width, axis, split, axis), power));
         int y = axis;
         for (std::size_t i = 0; i < pieces.targets.size(); ++i) {
             Piece& target = pieces.targets[i];
             if (i > 0) y += pieces.targets[i - 1].below + kBranchGap + target.above;
-            shapes.push_back(wire(split, y, right - target.width, y));
+            shapes.push_back(lit(wire(split, y, right - target.width, y), power));
             append(shapes, std::move(target.shapes), right - target.width, y);
             bottom = std::max(bottom, y + target.below);
         }
-        if (y > axis) shapes.push_back(wire(split, axis, split, y));
+        if (y > axis) shapes.push_back(lit(wire(split, axis, split, y), power));
         item.height = bottom + kItemPadding;
     }
 
-    shapes.push_back(line(Shape::Kind::Rail, left, 0, left, item.height));
+    shapes.push_back(lit(line(Shape::Kind::Rail, left, 0, left, item.height), rail));
     shapes.push_back(line(Shape::Kind::Rail, right, 0, right, item.height));
 
     Spot spot;
@@ -279,6 +313,7 @@ Drawn drawRung(const Rung& rung, const MeasureText& measure, int pictureWidth) {
     spot.pos = rung.pos;
     spot.end = rung.end;
     drawn.spots.push_back(spot);
+    item.powers = powers.take();
     return drawn;
 }
 

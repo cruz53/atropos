@@ -1,8 +1,6 @@
 // Structured Text checks (spec/structured-text.md).
 #include <cstdlib>
-#include <limits>
 #include <set>
-#include <sstream>
 
 #include "semantics.h"
 #include "text.h"
@@ -10,24 +8,6 @@
 namespace atropos {
 
 namespace {
-
-// Works out whole-number arithmetic on constants. Returns false if it does not fit.
-bool foldWhole(const std::string& op, long long a, long long b, long long& result) {
-    if (op == "+") return !__builtin_add_overflow(a, b, &result);
-    if (op == "-") return !__builtin_sub_overflow(a, b, &result);
-    if (op == "*") return !__builtin_mul_overflow(a, b, &result);
-    if (b == 0 || (a == std::numeric_limits<long long>::min() && b == -1)) return false;
-    result = op == "/" ? a / b : a % b;
-    return true;
-}
-
-double toDouble(const std::string& text) {
-    std::istringstream stream(text);
-    stream.imbue(std::locale::classic());
-    double value = 0;
-    stream >> value;
-    return value;
-}
 
 class StChecker {
 public:
@@ -324,47 +304,17 @@ private:
 
     // Arithmetic on constants alone gives a constant.
     TypedValue fold(const TypedValue& left, const StOperationStep& step, const TypedValue& right) {
-        const std::string& a = left.constant->text;
-        const std::string& b = right.constant->text;
-        const std::string& op = step.op;
-        std::string text;
-        if (isWholeNumber(a) && isWholeNumber(b)) {
-            if ((op == "/" || op == "MOD") && b.find_first_not_of("-0") == std::string::npos) {
-                diagnostics_.error(right.pos, "ATP0417", "division by zero");
-                return {};
-            }
-            long long result = 0;
-            const bool fits = checkLiteral(Value(*left.constant), ElementaryType::Lint).id.empty() &&
-                              checkLiteral(Value(*right.constant), ElementaryType::Lint).id.empty();
-            if (!fits || !foldWhole(op, std::strtoll(a.c_str(), nullptr, 10),
-                                    std::strtoll(b.c_str(), nullptr, 10), result)) {
-                diagnostics_.error(step.pos, "ATP0405", "the result of this constant is too large");
-                return {};
-            }
-            text = std::to_string(result);
-        } else {
-            if (op == "MOD") {
-                diagnostics_.error(step.pos, "ATP0404", "MOD needs whole numbers");
-                return {};
-            }
-            const double x = toDouble(a);
-            const double y = toDouble(b);
-            const double result = op == "+" ? x + y : op == "-" ? x - y : op == "*" ? x * y : x / y;
-            std::ostringstream stream;
-            stream.imbue(std::locale::classic());
-            stream.precision(std::numeric_limits<double>::max_digits10);
-            stream << result;
-            text = stream.str();
-            if (text.find_first_not_of("0123456789-+.eE") != std::string::npos) {
-                diagnostics_.error(step.pos, "ATP0405", "the result of this constant is not a number");
-                return {};
-            }
-            if (isWholeNumber(text)) text += ".0";
+        const FoldedConstant folded =
+            foldConstants(step.op, left.constant->text, right.constant->text);
+        if (!folded.id.empty()) {
+            const bool isAboutRight = folded.id == "ATP0417";
+            diagnostics_.error(isAboutRight ? right.pos : step.pos, folded.id, folded.message);
+            return {};
         }
         TypedValue value = left;
-        value.constant->text = text;
-        value.type = typeOfNumber(text);
-        value.description = text;
+        value.constant->text = folded.text;
+        value.type = typeOfNumber(folded.text);
+        value.description = folded.text;
         return value;
     }
 

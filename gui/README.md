@@ -38,13 +38,35 @@ required.
 | Move an FBD box | Drag it. **View > Place All Boxes Automatically** puts them all back. |
 | Go to a mistake | Double-click it under **Problems** |
 | Compile | **Compile**, or F7. The result goes to **Log**. |
+| Run a program without hardware | **Simulate**, or F5. See below. |
 | Resize the drawing | Ctrl and the mouse wheel over the drawing |
 | Change settings | **Settings**, or Ctrl+, |
 
 Problems update as you type. A part with a syntax error is not drawn until it is fixed.
 
-Compiling checks the program. It does not build anything that runs yet, because the
+Compiling checks the program. It does not build anything for a controller yet, because the
 compiler does not generate code yet.
+
+## Simulate
+
+F5 runs the program in the application, and F5 again stops it. From a program file, only
+that file runs. From a hardware file, everything in its `TASK` runs, with its inputs and
+outputs.
+
+| To | Do this |
+|---|---|
+| See what is on | Look at the drawing: whatever has power is green and thicker |
+| Turn a contact on or off | Double-click it. If it follows an input, that input changes. |
+| Change a number | Double-click it in the drawing, or under **Variables** |
+| Hold a value whatever the program does | Right-click it under **Variables** and choose Force |
+| See a value in the text | Rest the mouse on the name |
+| Pause, and go on | F6 |
+| Run a single scan | F10 |
+| See what happens when a device fails | Double-click its `OK` under **Variables** |
+
+The text cannot be changed while it runs. A fault that stops the program is written to the
+log, and the caret goes to the line. `spec/simulation.md` says what a simulation can and
+cannot show.
 
 ## Files it writes
 
@@ -69,6 +91,8 @@ The size of the text is kept for each user, not with the project.
 | `src/command_drop` | Dragging commands, and files from the desktop |
 | `src/shape_painter` | Paints the symbols in drawings and icons |
 | `src/settings_dialog` | The settings window |
+| `src/simulator` | Runs a simulation in real time |
+| `src/variables_pane` | The Variables tab |
 | `src/files` | Reading and writing files |
 | `src/examples.h` | The programs under New From Example |
 | `src/theme.h` | Every color. The application is dark; change it here |

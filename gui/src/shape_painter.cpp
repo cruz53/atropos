@@ -9,8 +9,8 @@ using atropos::Shape;
 namespace {
 
 // Solid line with square ends, so pieces of the rails meet without a visible joint.
-wxPen makePen(int width) {
-    wxPen pen(theme::text(), width);
+wxPen makePen(const wxColour& color, int width) {
+    wxPen pen(color, width);
     pen.SetCap(wxCAP_BUTT);
     return pen;
 }
@@ -38,9 +38,14 @@ void drawCoilSide(wxGCDC& dc, int centerX, int centerY, int direction) {
 ShapePainter::ShapePainter()
     : font_(wxFontInfo(wxSize(0, 13)).Family(wxFONTFAMILY_SWISS)), boldFont_(font_.Bold()) {}
 
-void ShapePainter::draw(wxGCDC& dc, const Shape& shape) const {
-    const wxPen thin = makePen(1);
-    const wxPen symbol = makePen(2);
+void ShapePainter::draw(wxGCDC& dc, const Shape& shape, const Live* live) const {
+    // What is on is thicker as well as green, for those who cannot tell the colors apart.
+    const bool isLit = live != nullptr && live->isLit;
+    const wxColour line = isLit             ? theme::powered()
+                          : live == nullptr ? theme::text()
+                                            : theme::unpowered();
+    const wxPen thin = makePen(line, isLit ? 2 : 1);
+    const wxPen symbol = makePen(line, isLit ? 3 : 2);
     const int half = atropos::kSymbolHalfHeight;
 
     switch (shape.kind) {
@@ -49,7 +54,7 @@ void ShapePainter::draw(wxGCDC& dc, const Shape& shape) const {
             dc.DrawLine(shape.x, shape.y, shape.x2, shape.y2);
             break;
         case Shape::Kind::Rail:
-            dc.SetPen(makePen(3));
+            dc.SetPen(makePen(line, 3));
             dc.DrawLine(shape.x, shape.y, shape.x2, shape.y2);
             break;
         case Shape::Kind::OpenContact:
@@ -70,7 +75,7 @@ void ShapePainter::draw(wxGCDC& dc, const Shape& shape) const {
             drawCoilSide(dc, shape.x, shape.y, 1);
             if (!shape.text.empty()) {
                 dc.SetFont(boldFont_);
-                dc.SetTextForeground(theme::text());
+                dc.SetTextForeground(line);
                 const wxString letter = wxString::FromUTF8(shape.text.c_str());
                 const wxSize size = dc.GetTextExtent(letter);
                 dc.DrawText(letter, shape.x - size.x / 2, shape.y - size.y / 2);
@@ -79,7 +84,7 @@ void ShapePainter::draw(wxGCDC& dc, const Shape& shape) const {
         }
         case Shape::Kind::Box:
             dc.SetPen(thin);
-            dc.SetBrush(wxBrush(theme::box()));
+            dc.SetBrush(wxBrush(isLit ? theme::activeStep() : theme::box()));
             dc.DrawRectangle(shape.x, shape.y, shape.x2 - shape.x, shape.y2 - shape.y);
             break;
         case Shape::Kind::Circle: {
@@ -91,19 +96,19 @@ void ShapePainter::draw(wxGCDC& dc, const Shape& shape) const {
         }
         case Shape::Kind::Dot:
             dc.SetPen(*wxTRANSPARENT_PEN);
-            dc.SetBrush(wxBrush(theme::text()));
+            dc.SetBrush(wxBrush(line));
             dc.DrawCircle(shape.x, shape.y, 3);
             break;
         case Shape::Kind::Arrow: {
             const wxPoint corners[] = {
                 {shape.x - 5, shape.y - 7}, {shape.x + 5, shape.y - 7}, {shape.x, shape.y + 1}};
             dc.SetPen(*wxTRANSPARENT_PEN);
-            dc.SetBrush(wxBrush(theme::text()));
+            dc.SetBrush(wxBrush(line));
             dc.DrawPolygon(3, corners);
             break;
         }
         case Shape::Kind::Bar:
-            dc.SetPen(makePen(4));
+            dc.SetPen(makePen(line, isLit ? 6 : 4));
             dc.DrawLine(shape.x, shape.y, shape.x2, shape.y2);
             break;
         case Shape::Kind::Text: {
@@ -118,10 +123,16 @@ void ShapePainter::draw(wxGCDC& dc, const Shape& shape) const {
             dc.SetTextForeground(color);
             const wxString content = wxString::FromUTF8(shape.text.c_str());
             const wxSize size = dc.GetTextExtent(content);
+            const wxString value = live != nullptr ? live->value : wxString();
+            const int width = size.x + (value.empty() ? 0 : dc.GetTextExtent(value).x);
             int x = shape.x;
-            if (shape.align == Shape::Align::Center) x -= size.x / 2;
-            if (shape.align == Shape::Align::Right) x -= size.x;
+            if (shape.align == Shape::Align::Center) x -= width / 2;
+            if (shape.align == Shape::Align::Right) x -= width;
             dc.DrawText(content, x, shape.y - size.y / 2);
+            if (!value.empty()) {
+                dc.SetTextForeground(theme::number());
+                dc.DrawText(value, x + size.x, shape.y - size.y / 2);
+            }
             break;
         }
     }

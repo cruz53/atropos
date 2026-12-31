@@ -1,0 +1,121 @@
+// Statements, types, and functions.
+
+PROGRAM Text
+
+VAR
+    I, Total, Passes, Selector, Picked, Steps : INT;
+    Small : SINT;
+    Byte : USINT;
+    Big : LINT;
+    Huge : ULINT := 18446744073709551615;
+    Long : DINT := -2147483648;
+    R, Mean, Root, Limited, Angle, Third : REAL;
+    Precise, PreciseThird : LREAL;
+    IsHuge, Short, Never, Order, Logic : BOOL;
+    T1 : TIME := T#1m;
+    Rounded, RoundedNegative, Cut, Text, Chosen : INT;
+    Wait : TON;
+    Down, Last : SINT;
+    Up : USINT;
+END_VAR
+
+ST Loops
+    Total := 0;
+    FOR I := 1 TO 10 DO
+        IF I = 3 THEN CONTINUE; END_IF;
+        IF I = 6 THEN EXIT; END_IF;
+        Total := Total + I;
+    END_FOR;
+    // To the very last value of a type, up and down.
+    Up := 0;
+    FOR Byte := 250 TO 255 DO Up := Up + 1; END_FOR;
+    Down := 0;
+    FOR Last := -118 TO -128 BY -5 DO Down := Down + 1; END_FOR;
+    // Starts past the end, so it does not run.
+    FOR I := 5 TO 4 DO Never := TRUE; END_FOR;
+
+    Passes := 0;
+    WHILE Passes < 7 DO Passes := Passes + 2; END_WHILE;
+    Steps := 0;
+    REPEAT Steps := Steps + 1; UNTIL TRUE END_REPEAT;
+END_ST
+
+ST Branches
+    CASE Selector OF
+        0:        Picked := 10;
+        1, 3..5:  Picked := 20;
+        -2:       Picked := 30;
+    ELSE
+        Picked := 40;
+    END_CASE;
+    IF Selector < 0 THEN Chosen := -1;
+    ELSIF Selector = 0 THEN Chosen := 0;
+    ELSIF Selector >= 0 THEN Chosen := 1;
+    ELSE Chosen := 99;
+    END_IF;
+END_ST
+
+ST Values
+    IsHuge := Huge > 9223372036854775807;
+    Short := FALSE AND (1 / Total > 0);
+    Order := 2 + 3 * 4 - 10 / 3 = 11;
+    Logic := NOT Never AND TRUE XOR FALSE;
+    Mean := (R + 2.0) / 4.0;
+    Root := SQRT(ABS(R));
+    Limited := LIMIT(0.0, R, 10.0);
+    Third := 1.0 / 3.0;
+    Precise := 3.0;
+    PreciseThird := 1.0 / Precise;
+    Rounded := REAL_TO_INT(2.5);
+    RoundedNegative := REAL_TO_INT(-3.5);
+    Cut := DINT_TO_INT(TRUNC(-2.9));
+    Angle := COS(0.0);
+    Text := SEL(R > 0.0, 1, 2);
+    Big := Long;
+    Big := Big * 2;
+    Small := -128;
+    Wait(IN := TRUE, PT := T1);
+END_ST
+
+END_PROGRAM
+
+//? set R = 16.0
+//? scan
+//? expect Total = 12
+//? expect Up = 6
+//? expect Down = 3
+//? expect Last = -128
+//? expect Byte = 255
+//? expect Never = FALSE
+//? expect Passes = 8
+//? expect Steps = 1
+//? expect Picked = 10
+//? expect Chosen = 0
+//? expect IsHuge = TRUE
+//? expect Huge = 18446744073709551615
+//? expect Order = TRUE
+//? expect Logic = TRUE
+//? expect Mean = 4.5
+//? expect Root = 4.0
+//? expect Limited = 10.0
+//? expect Third = 0.333333
+//? expect PreciseThird = 0.333333333333
+//? expect Rounded = 2
+//? expect RoundedNegative = -4
+//? expect Cut = -2
+//? expect Angle = 1.0
+//? expect Text = 2
+//? expect Big = -4294967296
+//? expect Small = -128
+//? set Selector = 4
+//? scan
+//? expect Picked = 20
+//? expect Chosen = 1
+//? set Selector = -2
+//? scan
+//? expect Picked = 30
+//? expect Chosen = -1
+//? set Selector = 2
+//? run T#5s
+//? expect Picked = 40
+//? expect Wait.ET = T#5.02s

@@ -160,6 +160,21 @@ changes them.
 
 Which input and output carry rung power is defined in `ladder.md` §4.6.
 
+Some details are often different between systems. Here they are:
+
+* A timer's `ET` stops at `PT`. In the scan where a timer starts, `ET` is 0, and it grows by
+  the time of each scan after that.
+* A timer moves only in the scans that call it. If it is skipped, its time stands still. If
+  it is called twice in one scan, the time counts once.
+* `TOF` keeps `ET` at `PT` after it has finished, until `IN` turns on again. `TP` cannot be
+  started again before it has finished.
+* `F_TRIG` gives no pulse in the first scan if `CLK` is FALSE from the start.
+* Counters count when their input turns on. They stop at the ends of `INT` instead of
+  wrapping.
+* `CTU.Q` and `CTUD.QU` are on while `CV >= PV`. `CTD.Q` and `CTUD.QD` are on while
+  `CV <= 0`, so they are on before the first load.
+* If `CU` and `CD` of a `CTUD` turn on in the same scan, `CV` does not change.
+
 The compiler should warn when one instance is called from more than one place in a
 Program, because the calls share the same state.
 

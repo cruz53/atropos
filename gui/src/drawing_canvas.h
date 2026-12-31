@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "ast.h"
 #include "commands.h"
@@ -24,6 +25,10 @@ public:
     // Highlights the part that contains this source line, and scrolls to it.
     void selectLine(int line);
 
+    // Shows a running program, or an ordinary drawing again if it is null.
+    void showLive(const atropos::LiveValues* values);
+    void refreshLive();  // Some values have changed.
+
     void zoomIn() { setZoom(zoom_ * 1.15); }
     void zoomOut() { setZoom(zoom_ / 1.15); }
     void resetZoom() { setZoom(1.0); }
@@ -39,6 +44,8 @@ public:
     std::function<void(atropos::SourcePos)> onClicked;
     // Called after a box has been moved.
     std::function<void()> onLayoutChanged;
+    // Called when a variable is double-clicked in a live drawing.
+    std::function<void(const atropos::VariableSpot&)> onVariableChosen;
 
 private:
     static constexpr int kScrollStep = 10;
@@ -46,6 +53,9 @@ private:
     double scale() const;  // From drawing units to pixels.
     void setZoom(double zoom);
     void redraw();
+    const atropos::VariableSpot* variableAt(const wxPoint& window) const;  // Or null.
+    wxString describe(const atropos::VariableSpot& variable) const;
+    void drawItem(wxGCDC& dc, const atropos::PictureItem& item) const;
     int spotAtLine(int line) const;            // Index into picture_.spots, or -1.
     int spotAt(const wxPoint& window) const;   // The same, for a point in the window.
     wxPoint toDrawing(const wxPoint& window) const;
@@ -73,6 +83,9 @@ private:
     int selectedLine_ = 0;
     Drag drag_;
     wxRect dropMark_;  // Where a command would go, in drawing units. Empty if nowhere.
-    const atropos::Command* explained_ = nullptr;  // What the tooltip is about.
+    wxString tooltip_;
     ShapePainter painter_;
+    bool isLive_ = false;
+    atropos::LiveValues live_;
+    std::vector<atropos::VariableSpot> variables_;  // Only while live.
 };

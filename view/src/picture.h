@@ -14,6 +14,20 @@
 
 namespace atropos {
 
+// Something in a running program that a drawing can show.
+struct LivePoint {
+    std::string variable;  // Timer1.Q. If empty, the place below.
+    SourcePos pos;         // Of a ladder element, an FBD statement, or a transition.
+    int pin = 0;           // Which output of it.
+};
+
+// When a wire or a symbol is on: if any of these is TRUE.
+struct Power {
+    bool isAlways = false;    // Joined to the left rail, or to TRUE.
+    bool isInverted = false;  // On while FALSE, like a closed contact. Only for one point.
+    std::vector<LivePoint> from;
+};
+
 struct Shape {
     enum class Kind {
         Wire,           // Line from (x, y) to (x2, y2).
@@ -40,6 +54,9 @@ struct Shape {
     Align align = Align::Left;
     Role role = Role::Name;
     int signal = -1;  // In a network: which output this wire carries. For tests.
+    int power = -1;   // Index into the powers of the item, or -1 if it is never lit.
+    LivePoint live;   // What a text is about, if anything.
+    bool showsValue = false;  // The value of 'live' is written after the text.
 };
 
 // Half the width of a contact and of a coil: wires stop this far from the center.
@@ -51,10 +68,12 @@ constexpr int kCircleRadius = 4;
 // One rung, network, or chart. A viewer can skip the ones that are out of sight.
 struct PictureItem {
     std::string name;
+    std::string program;  // The one that it belongs to.
     bool damaged = false;  // Some of it has a syntax error and could not be drawn.
     int top = 0;
     int height = 0;
     std::vector<Shape> shapes;
+    std::vector<Power> powers;
 };
 
 // A part of the picture that belongs to some lines of the source: a whole rung, one
@@ -101,8 +120,31 @@ struct Picture {
 using MeasureText = std::function<int(const std::string&)>;
 
 // The picture is at least minimumWidth wide, and ladder fills the width. Boxes that
-// are not in the layout are placed automatically.
+// are not in the layout are placed automatically. A live picture has room for the values
+// of a running program; the file must have no errors then.
 Picture drawPicture(const SourceFile& file, const MeasureText& measure, int minimumWidth,
-                    const Layout& layout = {});
+                    const Layout& layout = {}, bool isLive = false);
+
+// Where a live picture gets its values. The first argument is the name of the program.
+struct LiveValues {
+    std::function<bool(const std::string&, const LivePoint&)> isOn;
+    std::function<std::string(const std::string&, const LivePoint&)> text;
+};
+bool isOn(const PictureItem& item, int power, const LiveValues& values);
+
+// Where a variable is drawn: its name, or a contact or coil that belongs to it.
+struct VariableSpot {
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+    std::string program;
+    std::string name;
+
+    bool contains(int px, int py) const {
+        return px >= x && px <= x + width && py >= y && py <= y + height;
+    }
+};
+std::vector<VariableSpot> variableSpots(const Picture& picture, const MeasureText& measure);
 
 }  // namespace atropos

@@ -73,6 +73,15 @@ struct HardwareLink {
     std::optional<Value> fallback;  // After ELSE.
 };
 
+// The same, after checking: with the names as declared, and the type on the wire.
+struct ResolvedLink {
+    std::string program;
+    std::string variable;
+    std::string channel;  // Local.I1
+    ElementaryType channelType = ElementaryType::Bool;
+    HardwareLink source;
+};
+
 struct HardwareIo {
     Reference program;
     std::vector<HardwareLink> links;
@@ -85,6 +94,7 @@ struct HardwareFile {
     SourcePos targetPos;
     std::vector<HardwareSection> sections;
     std::vector<HardwareIo> io;
+    std::vector<ResolvedLink> links;  // Only those without mistakes.
 };
 
 // ---------------------------------------------------------------------------

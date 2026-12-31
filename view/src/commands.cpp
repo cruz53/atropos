@@ -655,6 +655,17 @@ List makeHardware() {
             "A module next to the controller. Its channels are Name.AQ1, Name.AQ2, and so on, in "
             "volts or milliamps.",
             "AO");
+    section("I/O modules", "Temperature inputs", "TEMPERATURE_IN",
+            "MODULE `Heat` : TEMPERATURE_IN\n    SLOT := 5;\n    CHANNELS := 4;\n"
+            "    SENSOR := PT100;\nEND_MODULE",
+            "A module for resistance sensors or thermocouples. Its channels are Name.AI1, "
+            "Name.AI2, and so on, in degrees C.",
+            "TI");
+    section("I/O modules", "Digital inputs or outputs", "DIGITAL_IO",
+            "MODULE `Mixed` : DIGITAL_IO\n    SLOT := 6;\n    CHANNELS := 8;\nEND_MODULE",
+            "A module where each channel can be an input or an output. They are Name.IO1, "
+            "Name.IO2, and so on.",
+            "DIO");
     section("Devices", "Modbus TCP device", "MODBUS_TCP",
             "DEVICE `Remote` : MODBUS_TCP\n    ADDRESS := '192.168.1.20';\n"
             "    EVERY := T#20ms;\n    TIMEOUT := T#200ms;\nEND_DEVICE",

@@ -55,7 +55,7 @@ ProjectPrograms readProjectPrograms(const std::string& folder,
             text.assign(std::istreambuf_iterator<char>(input), {});
         }
         Diagnostics diagnostics;
-        const SourceFile file = analyze(text, diagnostics);
+        SourceFile file = analyze(text, diagnostics);
         if (diagnostics.hasErrors()) {
             const int count = diagnostics.errorCount();
             result.problems.push_back(
@@ -64,6 +64,7 @@ ProjectPrograms readProjectPrograms(const std::string& folder,
         for (ProgramInterface& program : programInterfaces(file, name)) {
             result.programs.push_back(std::move(program));
         }
+        result.sources.push_back({path.u8string(), std::move(file)});
     }
     return result;
 }

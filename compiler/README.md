@@ -2,7 +2,8 @@
 
 This is the front end. It reads `.atp` source in Ladder Diagram, Structured Text,
 Function Block Diagram, and Sequential Function Chart, reports mistakes, and can
-print the syntax tree. It does not generate code yet.
+print the syntax tree. It does not generate code yet. The simulator, in `engine/`, runs
+programs.
 
 ## Build
 
@@ -62,11 +63,21 @@ Source text passes through these in order:
 `ast.h` defines the tree and is the best place to start reading. `types` lists the
 elementary types and conversions. `catalog` lists the standard function blocks and
 their pins, and `functions` the standard functions. `hardware` reads and checks hardware
-files, lists the controllers, and writes the templates; `project` finds the programs beside
+files, lists the controllers, and writes the templates; `modules` lists the I/O modules that
+are known by part number; `project` finds the programs beside
 one. `settings` reads and changes
 `atropos.project`. `diagnostic` collects the messages.
 
 `parseExpression` in `parser.cpp` is where power-flow binding happens.
+
+`engine/` uses the checked tree:
+
+| File | Job |
+|---|---|
+| `ir.h` | The common form that every Program is turned into (`docs/decisions/0022-one-common-form.md`) |
+| `lower` | Turns the tree into it |
+| `machine` | Runs it, one scan at a time |
+| `simulation` | A whole project: the task, the I/O, and the values to watch |
 
 ## Not supported yet
 
@@ -79,6 +90,10 @@ reported as not supported.
 Add it to the table in `hardwareTargets()` in `hardware.cpp`. The application, the
 templates, and the tests pick it up from there.
 
+## Adding an I/O module
+
+Add it to the table in `modules.cpp`, with a public source for the number of channels.
+
 ## Adding a test
 
 Add a line to a file under `tests/`. If the line should produce a diagnostic, end
@@ -90,3 +105,13 @@ RUNG OldLatch  A -> HeaterFault(L);  //! ATP0216
 
 A line may list several IDs. The test fails if that diagnostic is missing, or if any unmarked one appears.
 Diagnostic IDs are provisional until the numbering is specified.
+
+To test how something runs, add a file to `tests/simulation/`, with lines such as:
+
+```text
+//? set StartPB = TRUE
+//? run T#100ms
+//? expect MotorRun = TRUE
+```
+
+`tests/test_simulation.cpp` lists all the commands.

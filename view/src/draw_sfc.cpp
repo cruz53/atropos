@@ -47,8 +47,8 @@ struct Flow {
 
 class ChartDrawer {
 public:
-    ChartDrawer(const SfcBody& chart, const MeasureText& measure)
-        : chart_(chart), measure_(measure) {
+    ChartDrawer(const SfcBody& chart, const MeasureText& measure, const Labels& labels)
+        : chart_(chart), measure_(measure), labels_(labels) {
         for (std::size_t i = 0; i < chart.steps.size(); ++i) {
             stepIndex_.emplace(toUpper(chart.steps[i].name), static_cast<int>(i));
         }
@@ -92,6 +92,7 @@ public:
             y += flow.height + 2 * kStepGap;
         }
         drawn.item.height = y;
+        drawn.item.powers = powers_.take();
         drawn.width = width;
         return drawn;
     }
@@ -136,7 +137,10 @@ private:
     int drawStep(int step, int y, Flow& flow) {
         const SfcStep& source = chart_.steps[index(step)];
         isDrawn_[index(step)] = true;
-        const int width = std::max(measure_(source.name) + 28, 72);
+        const Label label = labels_.isLive() ? labels_.withValue(source.name + "   ", source.name + ".T")
+                                             : Label{source.name, {}, false, source.name};
+        const int width = std::max(measure_(label.widest) + 28, 72);
+        const int isActive = powers_.of(source.name + ".X");
         const int left = -width / 2;
 
         std::vector<std::string> rows;
@@ -157,12 +161,14 @@ private:
         const int rowsHeight = static_cast<int>(rows.size()) * kLineHeight + 6;
         const int height = std::max(kStepHeight, rows.empty() ? 0 : rowsHeight);
 
-        flow.shapes.push_back(line(Shape::Kind::Box, left, y, left + width, y + height));
+        flow.shapes.push_back(
+            lit(line(Shape::Kind::Box, left, y, left + width, y + height), isActive));
         if (source.initial) {
             flow.shapes.push_back(
-                line(Shape::Kind::Box, left + 3, y + 3, left + width - 3, y + height - 3));
+                lit(line(Shape::Kind::Box, left + 3, y + 3, left + width - 3, y + height - 3),
+                    isActive));
         }
-        flow.shapes.push_back(text(0, y + height / 2, source.name, Shape::Align::Center,
+        flow.shapes.push_back(text(0, y + height / 2, label, Shape::Align::Center,
                                    Shape::Role::Title));
         int right = left + width;
         if (!rows.empty()) {
@@ -254,7 +260,8 @@ private:
         const int bar = y + kStepGap;
         flow.shapes.push_back(wire(x, y, x, y + 2 * kStepGap));
         flow.shapes.push_back(
-            line(Shape::Kind::Bar, x - kBarHalfWidth, bar, x + kBarHalfWidth, bar));
+            lit(line(Shape::Kind::Bar, x - kBarHalfWidth, bar, x + kBarHalfWidth, bar),
+                powers_.of(source.pos)));
         const std::string label = (number > 0 ? std::to_string(number) + ". " : "") +
                                   source.name + ": " + shorten(toText(*source.condition));
         const int labelLeft = x + kBarHalfWidth + 6;
@@ -388,6 +395,8 @@ private:
 
     const SfcBody& chart_;
     const MeasureText& measure_;
+    const Labels& labels_;
+    Powers powers_;
     std::map<std::string, int> stepIndex_;  // Keyed by upper-case name.
     std::vector<bool> isDrawn_;             // By step.
     std::vector<bool> isTransitionDrawn_;
@@ -396,8 +405,8 @@ private:
 
 }  // namespace
 
-Drawn drawChart(const SfcBody& chart, const MeasureText& measure) {
-    return ChartDrawer(chart, measure).draw();
+Drawn drawChart(const SfcBody& chart, const MeasureText& measure, const Labels& labels) {
+    return ChartDrawer(chart, measure, labels).draw();
 }
 
 }  // namespace atropos::drawing

@@ -3,6 +3,7 @@
 #include <wx/fontenum.h>
 
 #include <algorithm>
+#include <cctype>
 
 #include "theme.h"
 
@@ -24,8 +25,8 @@ const char* const kStandardNames =
 const char* const kHardwareWords =
     "hardware end_hardware task end_task run ethernet end_ethernet serial end_serial module "
     "end_module device end_device io end_io in out at scale to else true false local "
-    "bool int dint uint udint real modbus_tcp modbus_rtu digital_in digital_out analog_in "
-    "analog_out coil discrete_input input_register holding_register";
+    "bool int dint uint udint real modbus_tcp modbus_rtu digital_in digital_out digital_io "
+    "analog_in analog_out temperature_in coil discrete_input input_register holding_register";
 
 }  // namespace
 
@@ -166,6 +167,22 @@ void SourceEditor::explain(int position) {
     }
     const int line = LineFromPosition(position);
     const wxCharBuffer text = GetLineRaw(line);
+    if (valueOf) {
+        const auto isPart = [&text](std::size_t i) {
+            const char c = text[i];
+            return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '.';
+        };
+        std::size_t start = static_cast<std::size_t>(position - PositionFromLine(line));
+        std::size_t end = start;
+        while (start > 0 && isPart(start - 1)) --start;
+        while (end < text.length() && isPart(end)) ++end;
+        const std::string name(text.data() + start, end - start);
+        const wxString value = name.empty() ? wxString() : valueOf(line + 1, name);
+        if (!value.empty()) {
+            CallTipShow(position, value);
+            return;
+        }
+    }
     const std::string symbol =
         atropos::symbolAt(std::string(text.data(), text.length()),
                           static_cast<std::size_t>(position - PositionFromLine(line)));

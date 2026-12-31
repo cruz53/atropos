@@ -9,6 +9,9 @@ inline wxColour background() { return wxColour(0x1E, 0x1E, 0x1E); }  // Editor a
 inline wxColour panel() { return wxColour(0x2B, 0x2B, 0x2B); }       // Around the buttons.
 inline wxColour text() { return wxColour(0xD6, 0xD6, 0xD6); }        // Also wires and symbols.
 inline wxColour dimText() { return wxColour(0x8C, 0x8C, 0x8C); }
+inline wxColour powered() { return wxColour(0x4A, 0xD6, 0x7D); }     // While simulating.
+inline wxColour unpowered() { return wxColour(0x7C, 0x80, 0x86); }
+inline wxColour activeStep() { return wxColour(0x1E, 0x4A, 0x30); }
 inline wxColour box() { return wxColour(0x2A, 0x2D, 0x31); }         // Inside a function block.
 inline wxColour currentLine() { return wxColour(0x29, 0x2B, 0x2F); }
 inline wxColour selection() { return wxColour(0x25, 0x35, 0x47); }     // In the drawing.

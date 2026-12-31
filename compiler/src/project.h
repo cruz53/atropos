@@ -5,12 +5,18 @@
 #include <string>
 #include <vector>
 
+#include "ast.h"
 #include "hardware.h"
 
 namespace atropos {
 
 struct ProjectPrograms {
     std::vector<ProgramInterface> programs;
+    struct Source {
+        std::string path;  // Empty if it has not been saved.
+        SourceFile file;
+    };
+    std::vector<Source> sources;  // The files that they are in, parsed.
     struct Problem {
         std::string fileName;
         std::string message;  // "2 errors", or "could not be read".

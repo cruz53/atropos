@@ -1,6 +1,6 @@
 # 0021: GPL for the tools, Apache 2.0 for what goes into a machine
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-30
 **Specified in:** `LICENSE`, `runtime/LICENSE`, `README.md`
 

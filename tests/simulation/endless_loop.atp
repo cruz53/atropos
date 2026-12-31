@@ -1,0 +1,33 @@
+// A loop that never ends is stopped, and so is a division by zero.
+
+PROGRAM P
+
+VAR
+    Go : BOOL := TRUE;
+    A, B : INT;
+    Runs : INT;
+END_VAR
+
+ST Loop
+    Runs := Runs + 1;
+    A := 10 / A + 1;
+    WHILE Go DO B := B; END_WHILE;
+END_ST
+
+END_PROGRAM
+
+//? scan 3
+//? stopped
+//? fault division by zero
+//? expect Runs = 1
+//? reset
+//? set A = 1
+//? scan
+//? stopped
+//? fault never ends
+//? expect A = 11
+//? reset
+//? set A = 1
+//? set Go = FALSE
+//? scan
+//? expect Runs = 1

@@ -1,0 +1,26 @@
+// Overflow stays at the limit.
+//? overflow hold
+
+PROGRAM P
+
+VAR
+    A : INT := 32766;
+    B : SINT := -128;
+    C : DINT;
+END_VAR
+
+ST Math
+    A := A + 1;
+    IF B < 0 THEN B := -B; END_IF;
+    C := REAL_TO_DINT(1.0E12);
+END_ST
+
+END_PROGRAM
+
+//? scan 5
+//? expect A = 32767
+//? expect B = 127
+//? expect C = 2147483647
+//? fault whole number
+//? fault whole number
+//? fault whole number

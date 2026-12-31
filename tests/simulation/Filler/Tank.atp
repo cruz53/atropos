@@ -1,0 +1,20 @@
+PROGRAM Tank
+
+VAR
+    StartPB, StopOK, RemoteOK, NoReply, ValveOpen, Seen, Fill, Drain : BOOL;
+    Pressure, Level, SpeedRef : REAL;
+    Raw, Weight, Trips : INT;
+END_VAR
+
+LADDER Logic
+    RUNG Fill  StartPB & StopOK -> Fill;
+    RUNG Drain !StartPB -> Drain;
+    RUNG Seen  ValveOpen & RemoteOK -> Seen;
+END_LADDER
+
+ST Math
+    SpeedRef := Pressure / 10.0;
+    IF Trips = 1 THEN Trips := 1 / Raw; END_IF;
+END_ST
+
+END_PROGRAM

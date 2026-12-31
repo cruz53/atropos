@@ -424,10 +424,12 @@ Atropos is currently at the beginning of specification and architecture
 development.
 
 There is no production compiler or runtime. The first part of the compiler parses
-and checks all four languages. It does not generate code yet, so nothing runs.
+and checks all four languages. Programs run in a simulator, but not on a controller,
+because the compiler does not generate code yet.
 See [compiler/README.md](compiler/README.md) to build it.
 
-A desktop application shows the text and its drawing side by side. See
+A desktop application shows the text and its drawing side by side, and simulates
+programs with live power flow in the drawing. See
 [gui/README.md](gui/README.md).
 
 The immediate priorities are:
@@ -442,10 +444,13 @@ The immediate priorities are:
    *(working draft in `spec/ladder.md`)*
 6. Define the Structured Text language profile, and the text forms of FBD and
    SFC. *(working drafts in `spec/`)*
-7. Define the Atropos intermediate representation.
+7. Define the Atropos intermediate representation. *(first version in
+   `engine/src/ir.h`)*
 8. Define the compiler/runtime ABI boundary.
 9. Build the first parser and semantic analysis prototype. *(working)*
 10. Execute a minimal mixed-language control application in simulation.
+    *(working; see `spec/simulation.md`)*
+11. Generate C++ for a first controller.
 
 The project is intentionally beginning with specification work before
 implementation.

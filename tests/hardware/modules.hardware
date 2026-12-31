@@ -1,0 +1,77 @@
+// Modules that are known by their part number.
+
+HARDWARE Rack : WEIDMULLER_UC20
+
+    TASK MainTask
+        EVERY := T#10ms;
+        RUN Tank;
+        RUN Conveyor;
+    END_TASK
+
+    MODULE Buttons : DIGITAL_IN
+        SLOT := 1;
+        PART := 'UR20-16DI-P';                      // 16 channels.
+    END_MODULE
+
+    MODULE Mixed : DIGITAL_IO
+        SLOT := 2;
+        PART := 'ur20-8dio-p-3w-diag';
+        CHANNELS := 8;
+    END_MODULE
+
+    MODULE Heat : TEMPERATURE_IN
+        SLOT := 3;
+        PART := 'UR20-4AI-TC-DIAG';
+        SENSOR := TC_K;
+    END_MODULE
+
+    MODULE WrongKind : DIGITAL_IN                   //! ATP0718
+        SLOT := 4;
+        PART := 'UR20-8DO-P';
+    END_MODULE
+
+    MODULE WrongCount : DIGITAL_IN
+        SLOT := 5;
+        PART := 'UR20-8DI-P-2W';
+        CHANNELS := 16;                             //! ATP0718
+    END_MODULE
+
+    MODULE WrongRange : ANALOG_IN
+        SLOT := 6;
+        PART := 'UR20-8AI-I-16-HD';
+        RANGE := V_0_10;                            //! ATP0718
+    END_MODULE
+
+    MODULE Counter : DIGITAL_IN
+        SLOT := 7;
+        PART := 'UR20-1CNT-500';                    //! ATP0718
+    END_MODULE
+
+    MODULE Unknown : DIGITAL_IN                     //! ATP0705
+        SLOT := 8;
+        PART := 'UR20-32DI-P';                      //! ATP0719
+    END_MODULE
+
+    MODULE Note : DIGITAL_IN
+        SLOT := 9;
+        PART := 'the grey one';
+        CHANNELS := 2;
+    END_MODULE
+
+    MODULE NoSensor : TEMPERATURE_IN                //! ATP0705
+        SLOT := 10;
+        CHANNELS := 2;
+    END_MODULE
+
+    IO Tank
+        StartPB   <- Buttons.I16;
+        EStopOK   <- Buttons.I17;                   //! ATP0707
+        Spare     <- Mixed.IO1;
+        ValveOpen <- Mixed.IO2;
+        Drain     -> Mixed.IO3;
+        FillValve -> Mixed.IO2;                     //! ATP0709
+        Level     <- Heat.AI4;
+        Pressure  <- WrongRange.AI8;
+    END_IO
+
+END_HARDWARE

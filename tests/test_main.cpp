@@ -26,23 +26,12 @@
 #include "picture.h"
 #include "project.h"
 #include "settings.h"
+#include "simulation.h"
+#include "testing.h"
 
 namespace {
 
 using namespace atropos;
-
-int failures = 0;
-int passed = 0;
-
-void expectEqual(const std::string& what, const std::string& actual, const std::string& expected) {
-    if (actual == expected) {
-        ++passed;
-        return;
-    }
-    ++failures;
-    std::cerr << "FAIL " << what << "\n  expected: " << expected << "\n  actual:   " << actual
-              << "\n";
-}
 
 // ---------------------------------------------------------------------------
 // File tests
@@ -282,7 +271,9 @@ bool touches(const Shape& a, const Shape& b) {
 }
 
 // Does the drawing carry power from the left rail to the coil?
-bool conducts(const PictureItem& rung, const Inputs& inputs, bool& isSound) {
+// 'reached' gets every wire that it reaches on the way.
+bool conducts(const PictureItem& rung, const Inputs& inputs, bool& isSound,
+              std::vector<Shape>& reached) {
     std::vector<Shape> lines;
     Shape coil;
     int leftRail = 1 << 30;
@@ -324,6 +315,9 @@ bool conducts(const PictureItem& rung, const Inputs& inputs, bool& isSound) {
             if (powered) live[i] = changed = true;
         }
     }
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        if (live[i]) reached.push_back(lines[i]);
+    }
     Shape terminal = coil;
     terminal.x = terminal.x2 = coil.x - kCoilHalfWidth;
     for (std::size_t i = 0; i < lines.size(); ++i) {
@@ -333,6 +327,50 @@ bool conducts(const PictureItem& rung, const Inputs& inputs, bool& isSound) {
 }
 
 int measure(const std::string& content) { return static_cast<int>(content.size()) * 7; }
+
+LiveValues valuesOf(const Simulation& simulation) {
+    return {[&simulation](const std::string& program, const LivePoint& point) {
+                return simulation.isOn(program, point.variable, point.pos, point.pin);
+            },
+            [&simulation](const std::string& program, const LivePoint& point) {
+                return simulation.textAt(program, point.variable, point.pos, point.pin);
+            }};
+}
+
+// The same rung in the simulator. Its live drawing has to agree with the wires as they are
+// drawn: whatever is lit is connected to the left rail through closed contacts.
+std::string runCircuit(const SourceFile& file, const PictureItem& picture, const Inputs& inputs,
+                       bool expected, const std::vector<Shape>& reached) {
+    Simulation simulation({&file}, nullptr, {});
+    for (const auto& [name, value] : inputs) {
+        ir::Cell cell;
+        cell.whole = value ? 1 : 0;
+        simulation.set(simulation.find("P", name), cell);
+    }
+    simulation.scan();
+    if ((simulation.text(simulation.find("P", "X")) == "TRUE") != expected) return "runs wrong";
+    const LiveValues values = valuesOf(simulation);
+    bool isCoilLit = false;
+    int coilX = 0;
+    for (const Shape& shape : picture.shapes) {
+        const bool isLit = isOn(picture, shape.power, values);
+        if (shape.kind == Shape::Kind::Coil) {
+            isCoilLit = isLit;
+            coilX = shape.x;
+        }
+    }
+    for (const Shape& shape : picture.shapes) {
+        if (shape.kind != Shape::Kind::Wire || !isOn(picture, shape.power, values)) continue;
+        if (shape.x > coilX) continue;  // The search above stops at the coil.
+        const bool isReached =
+            std::any_of(reached.begin(), reached.end(), [&shape](const Shape& other) {
+                return other.kind == Shape::Kind::Wire && other.x == shape.x &&
+                       other.y == shape.y && other.x2 == shape.x2 && other.y2 == shape.y2;
+            });
+        if (!isReached) return "lights a wire without power";
+    }
+    return isCoilLit == expected ? "" : "lights the coil wrong";
+}
 
 void testCircuit(const std::string& condition) {
     Diagnostics diagnostics;
@@ -344,11 +382,13 @@ void testCircuit(const std::string& condition) {
         const Inputs inputs = {
             {"A", bits & 1}, {"B", bits & 2}, {"C", bits & 4}, {"D", bits & 8}};
         bool isSound = true;
-        const bool drawn = conducts(picture, inputs, isSound);
+        std::vector<Shape> reached;
+        const bool drawn = conducts(picture, inputs, isSound, reached);
+        const bool expected = evaluate(*rung.condition, inputs);
         if (!isSound) result = "has a bad wire or label";
-        if (drawn != evaluate(*rung.condition, inputs)) {
-            result = "differs for inputs " + std::to_string(bits);
-        }
+        if (drawn != expected) result = "differs for inputs " + std::to_string(bits);
+        const std::string problem = runCircuit(file, picture, inputs, expected, reached);
+        if (!problem.empty()) result = problem;
     }
     expectEqual("circuit: " + condition, result, "matches the logic");
 }
@@ -947,11 +987,6 @@ void testDrops(const std::filesystem::path& root) {
 // ---------------------------------------------------------------------------
 // Hardware files
 
-std::string readText(const std::filesystem::path& path) {
-    std::ifstream input(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(input), {}};
-}
-
 void testHardware(const std::filesystem::path& root) {
     const std::filesystem::path folder = root / "hardware";
     const ProjectPrograms project = readProjectPrograms(folder.u8string());
@@ -974,7 +1009,7 @@ void testHardware(const std::filesystem::path& root) {
         expectEqual(entry.path().filename().string(), actual == expected ? actual : actual + messages,
                     expected);
     }
-    expectEqual("hardware files", std::to_string(files), "4");
+    expectEqual("hardware files", std::to_string(files), "5");
 
     // Every hardware command, inserted at every line of a file, has to be read correctly.
     const std::string whole = readText(folder / "correct.hardware");
@@ -1009,7 +1044,7 @@ void testHardware(const std::filesystem::path& root) {
                 for (std::string line; std::getline(stream, line);) {
                     const std::size_t slashes = line.find("// ");
                     const bool isSuggestion =
-                        line.find("?;") == std::string::npos &&
+                        slashes != std::string::npos && line.find("?;") == std::string::npos &&
                         (line.find("<-") != std::string::npos ||
                          line.find("->") != std::string::npos ||
                          line.find(":= '") != std::string::npos ||
@@ -1047,6 +1082,7 @@ int main(int argc, char** argv) {
     testCommands();
     testDrops(argv[1]);
     testHardware(argv[1]);
+    testSimulation(argv[1]);
     std::cout << passed << " passed, " << failures << " failed\n";
     return failures == 0 ? 0 : 1;
 }

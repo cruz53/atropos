@@ -1,0 +1,168 @@
+// Steps, actions, and the ways to interrupt a chart
+// (spec/sequential-function-chart.md section 6).
+
+PROGRAM P
+
+VAR
+    Go, Full, EStop, ClearPB, GuardOpen : BOOL;
+    Ready, Fill, Clamp, Mix, Shared : BOOL;
+    Entries, Exits, Whiles, Loads : INT;
+    Both, ADone, BDone, Never : BOOL;
+    ValveA, ValveB, Joined : BOOL;
+END_VAR
+
+SFC Batch RESET WHEN EStop CLEAR WHEN ClearPB HOLD WHEN GuardOpen
+
+    STEP Idle INITIAL
+        -> Ready;
+        DO CountLoad(ENTRY);
+    END_STEP
+    STEP Filling
+        -> Fill;
+        -> Shared;
+        -> Clamp(S);
+        DO CountEntry(ENTRY);
+        DO CountWhile;
+        DO CountExit(EXIT);
+    END_STEP
+    STEP Mixing
+        -> Mix;
+        -> Shared;
+        DO CountWhile;
+    END_STEP
+    STEP Done
+        -> Clamp(R);
+    END_STEP
+
+    TRANSITION Start  FROM Idle    TO Filling WHEN Go;
+    TRANSITION IsFull FROM Filling TO Mixing  WHEN Full;
+    TRANSITION Second FROM Filling TO Done    WHEN Full;   // Loses to the one above.
+    TRANSITION Mixed  FROM Mixing  TO Done    WHEN GE(Mixing.T, T#50ms);
+    TRANSITION Again  FROM Done    TO Idle    WHEN !Go;
+
+    ACTION CountLoad : ST
+        Loads := Loads + 1;
+    END_ACTION
+    ACTION CountEntry : ST
+        Entries := Entries + 1;
+    END_ACTION
+    ACTION CountWhile : ST
+        Whiles := Whiles + 1;
+    END_ACTION
+    ACTION CountExit : ST
+        Exits := Exits + 1;
+    END_ACTION
+
+END_SFC
+
+SFC Parallel
+    STEP Start INITIAL
+    END_STEP
+    STEP A
+        -> ValveA;
+    END_STEP
+    STEP B
+        -> ValveB;
+    END_STEP
+    STEP Together
+        -> Joined;
+    END_STEP
+    TRANSITION Split FROM Start    TO (A, B)   WHEN Both;
+    TRANSITION Join  FROM (A, B)   TO Together WHEN ADone & BDone;
+    TRANSITION Back  FROM Together TO Start    WHEN !Both;
+END_SFC
+
+END_PROGRAM
+
+// The initial step is active for a whole scan, even if the way on is open.
+//? set Go = TRUE
+//? set Full = TRUE
+//? scan
+//? expect Idle.X = TRUE
+//? expect Ready = TRUE
+//? expect Loads = 1
+//? expect Fill = FALSE
+//? scan
+//? expect Idle.X = FALSE
+//? expect Ready = FALSE
+//? expect Filling.X = TRUE
+//? expect Fill = TRUE
+//? expect Clamp = TRUE
+//? expect Entries = 1
+//? expect Whiles = 1
+//? expect Filling.T = T#0ms
+//? scan
+//? expect Mixing.X = TRUE
+//? expect Done.X = FALSE
+//? expect Exits = 1
+//? expect Whiles = 2
+//? expect Fill = FALSE
+//? expect Shared = TRUE
+//? expect Clamp = TRUE
+//? expect Filling.T = T#10ms
+//? scan 2
+//? expect Mixing.T = T#20ms
+
+// Held: outputs off, time stands still, and nothing runs.
+//? set GuardOpen = TRUE
+//? scan 20
+//? expect Mixing.X = TRUE
+//? expect Mixing.T = T#20ms
+//? expect Mix = FALSE
+//? expect Shared = FALSE
+//? expect Clamp = TRUE
+//? expect Whiles = 4
+//? set GuardOpen = FALSE
+//? scan
+//? expect Mix = TRUE
+//? expect Mixing.T = T#30ms
+//? expect Entries = 1
+//? scan
+//? expect Mixing.X = TRUE
+//? scan
+//? expect Done.X = TRUE
+//? expect Mix = FALSE
+//? expect Clamp = FALSE
+//? set Go = FALSE
+//? scan
+//? expect Idle.X = TRUE
+//? expect Loads = 2
+
+// RESET keeps what was set with (S), and CLEAR does not. EXIT actions do not run.
+//? set Go = TRUE
+//? set Full = FALSE
+//? scan
+//? expect Filling.X = TRUE
+//? expect Clamp = TRUE
+//? set EStop = TRUE
+//? scan 3
+//? expect Idle.X = TRUE
+//? expect Idle.T = T#20ms
+//? expect Ready = TRUE
+//? expect Fill = FALSE
+//? expect Clamp = TRUE
+//? expect Exits = 1
+//? expect Loads = 3
+//? set ClearPB = TRUE
+//? scan
+//? expect Clamp = FALSE
+//? expect Loads = 3
+//? set EStop = FALSE
+//? set ClearPB = FALSE
+//? scan
+//? expect Filling.X = TRUE
+//? expect Entries = 3
+
+// Both sides have to be done before they join.
+//? set Both = TRUE
+//? scan
+//? expect ValveA = TRUE
+//? expect ValveB = TRUE
+//? set ADone = TRUE
+//? scan 3
+//? expect Joined = FALSE
+//? set BDone = TRUE
+//? scan
+//? expect Joined = TRUE
+//? expect ValveA = FALSE
+//? expect Together.X = TRUE

@@ -8,9 +8,13 @@
 #include <wx/splitter.h>
 
 #include <string>
+#include <vector>
 
 #include "command_pane.h"
 #include "document.h"
+#include "settings.h"
+#include "simulator.h"
+#include "variables_pane.h"
 
 class MainFrame : public wxFrame {
 public:
@@ -38,8 +42,21 @@ private:
     void showCaret();
     void updateTitle(Document& document);
 
+    // Simulator
+    void toggleSimulation();
+    void startSimulation();
+    void stopSimulation();
+    void togglePause();
+    void stepSimulation();
+    void showSimulation();  // Brings every tab and button up to date.
+    void showState();       // The time and the buttons.
+    void showFault(const atropos::RuntimeFault& fault);
+    bool isSimulated(Document& document) const;
+
     // Compiler
     void compile();
+    // The settings that apply to a document. Adds the number of errors in them.
+    atropos::ProjectSettings readSettings(const Document& document, int& errors);
     void showProblems();
     void log(const wxString& line);
 
@@ -52,5 +69,14 @@ private:
     wxNotebook* output_ = nullptr;
     wxListCtrl* problems_ = nullptr;
     wxTextCtrl* log_ = nullptr;
+    VariablesPane* variables_ = nullptr;
+    wxButton* simulateButton_ = nullptr;
+    wxButton* pauseButton_ = nullptr;
+    wxButton* stepButton_ = nullptr;
+    wxStaticText* state_ = nullptr;
+    Simulator simulator_;
+    // What is being simulated: the tab that it was started from, and the files.
+    Document* simulated_ = nullptr;
+    std::vector<std::string> simulatedPaths_;
     int textSize_ = 10;
 };
