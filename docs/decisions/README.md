@@ -18,6 +18,9 @@ One file per significant decision: what was decided, why, and what it costs.
 | [0012](0012-types-and-conversions.md) | Elementary types and exact conversions | Proposed | 2026-12-30 |
 | [0013](0013-duplicate-coils.md) | Duplicate coils warn | Proposed | 2026-12-30 |
 | [0014](0014-desktop-application.md) | Desktop application built with wxWidgets | Proposed | 2026-12-30 |
+| [0015](0015-structured-text-profile.md) | Structured Text follows IEC | Proposed | 2026-12-30 |
+| [0016](0016-fbd-text-format.md) | FBD text has one box per statement | Proposed | 2026-12-30 |
+| [0017](0017-sfc-text-format.md) | SFC text and scan behavior | Proposed | 2026-12-30 |
 
 **Status values:** *Proposed* (reflected in the specification, awaiting
 maintainer acceptance), *Accepted*, *Superseded by NNNN*.

@@ -7,13 +7,15 @@
 #include <cmath>
 #include <utility>
 
+#include "theme.h"
+
 using atropos::Shape;
 
 namespace {
 
 // Solid line with square ends, so pieces of the rails meet without a visible joint.
 wxPen makePen(int width) {
-    wxPen pen(wxColour(0x20, 0x20, 0x20), width);
+    wxPen pen(theme::text(), width);
     pen.SetCap(wxCAP_BUTT);
     return pen;
 }
@@ -40,6 +42,7 @@ void drawCoilSide(wxGCDC& dc, int centerX, int centerY, int direction) {
 
 LadderCanvas::LadderCanvas(wxWindow* parent) : wxScrolledCanvas(parent, wxID_ANY) {
     SetBackgroundStyle(wxBG_STYLE_PAINT);
+    SetBackgroundColour(theme::background());
     // Sized in drawing units, so that text grows and shrinks with everything else.
     font_ = wxFont(wxFontInfo(wxSize(0, 13)).Family(wxFONTFAMILY_SWISS));
     boldFont_ = font_.Bold();
@@ -138,7 +141,7 @@ void LadderCanvas::onWheel(wxMouseEvent& event) {
 
 void LadderCanvas::onPaint(wxPaintEvent&) {
     wxAutoBufferedPaintDC paint(this);
-    paint.SetBackground(*wxWHITE_BRUSH);
+    paint.SetBackground(wxBrush(theme::background()));
     paint.Clear();
     const int offsetX = GetViewStart().x * kScrollStep;
     const int offsetY = GetViewStart().y * kScrollStep;
@@ -156,7 +159,7 @@ void LadderCanvas::onPaint(wxPaintEvent&) {
         if (rung.top > viewBottom || rung.top + rung.height < viewTop) continue;
         if (static_cast<int>(i) == selected_) {
             dc.SetPen(*wxTRANSPARENT_PEN);
-            dc.SetBrush(wxBrush(wxColour(0xE6, 0xEF, 0xFB)));
+            dc.SetBrush(wxBrush(theme::selectedRung()));
             dc.DrawRectangle(0, rung.top, picture_.width, rung.height);
         }
         for (const Shape& shape : rung.shapes) drawShape(dc, shape);
@@ -164,7 +167,6 @@ void LadderCanvas::onPaint(wxPaintEvent&) {
 }
 
 void LadderCanvas::drawShape(wxGCDC& dc, const Shape& shape) const {
-    const wxColour ink(0x20, 0x20, 0x20);
     const wxPen thin = makePen(1);
     const wxPen symbol = makePen(2);
     const int half = atropos::kSymbolHalfHeight;
@@ -196,7 +198,7 @@ void LadderCanvas::drawShape(wxGCDC& dc, const Shape& shape) const {
             drawCoilSide(dc, shape.x, shape.y, 1);
             if (!shape.text.empty()) {
                 dc.SetFont(boldFont_);
-                dc.SetTextForeground(ink);
+                dc.SetTextForeground(theme::text());
                 const wxString letter = wxString::FromUTF8(shape.text.c_str());
                 const wxSize size = dc.GetTextExtent(letter);
                 dc.DrawText(letter, shape.x - size.x / 2, shape.y - size.y / 2);
@@ -205,17 +207,17 @@ void LadderCanvas::drawShape(wxGCDC& dc, const Shape& shape) const {
         }
         case Shape::Kind::Box:
             dc.SetPen(thin);
-            dc.SetBrush(wxBrush(wxColour(0xFA, 0xFA, 0xFA)));
+            dc.SetBrush(wxBrush(theme::box()));
             dc.DrawRectangle(shape.x, shape.y, shape.x2 - shape.x, shape.y2 - shape.y);
             break;
         case Shape::Kind::Text: {
             const bool isBold = shape.role == Shape::Role::Title ||
                                 shape.role == Shape::Role::Heading ||
                                 shape.role == Shape::Role::RungName;
-            wxColour color = ink;
-            if (shape.role == Shape::Role::Heading) color = wxColour(0x15, 0x4F, 0xA8);
-            if (shape.role == Shape::Role::RungName) color = wxColour(0x60, 0x60, 0x60);
-            if (shape.role == Shape::Role::Error) color = wxColour(0xD0, 0x1F, 0x1F);
+            wxColour color = theme::text();
+            if (shape.role == Shape::Role::Heading) color = theme::keyword();
+            if (shape.role == Shape::Role::RungName) color = theme::dimText();
+            if (shape.role == Shape::Role::Error) color = theme::error();
             dc.SetFont(isBold ? boldFont_ : font_);
             dc.SetTextForeground(color);
             const wxString content = wxString::FromUTF8(shape.text.c_str());

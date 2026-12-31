@@ -1,7 +1,7 @@
 # Atropos Language Specification
 
 **Document status:** Draft
-**Specification version:** 0.5
+**Specification version:** 0.6
 **Project status:** Pre-alpha
 
 ## 1. Scope
@@ -249,6 +249,20 @@ digits, and underscores.
 **Case is not significant** in names, keywords, and standard element names.
 `StartPB` and `STARTPB` are the same name. Tools shall display a name as it was
 written.
+
+**Reserved words** are the same in every control language, so that a variable declared
+once can be used in all of them:
+
+* Program structure: `PROGRAM`, `VAR`, `LADDER`, `RUNG`, and every word that begins
+  with `END_`
+* Structured Text control words and operators: `IF`, `THEN`, `ELSIF`, `ELSE`, `CASE`,
+  `OF`, `FOR`, `TO`, `BY`, `DO`, `WHILE`, `REPEAT`, `UNTIL`, `EXIT`, `CONTINUE`,
+  `AND`, `OR`, `XOR`, `NOT`, `MOD`
+* `TRUE`, `FALSE`, and the names of types, standard function blocks, and standard
+  elements
+
+Other words have a special meaning only where the grammar expects them, and remain
+usable as names. These include `STEP`, `NETWORK`, `WIRE`, `RESET`, `S`, and `R`.
 
 **Comments** are `// to the end of the line` or `(* enclosed *)`. Enclosed
 comments may span lines and do not nest. A comment has no effect on the program.
@@ -705,8 +719,6 @@ The following language design questions remain unresolved:
 * Exact top-level source grammar
 * Final source file extension
 * Whether one source file may contain multiple Programs
-* Exact control language block delimiters *(Ladder Diagram: working draft in
-  `ladder.md`; ST, FBD, SFC: open)*
 * Routine declaration and call syntax, including conditional calls
 * Namespace or module support
 * Global variable declaration organization
@@ -725,6 +737,8 @@ The following previously open questions have working-draft resolutions
 recorded in this document, `ladder.md`, and `docs/decisions/`:
 
 * Variable declaration and initialization within a Program (`type-system.md`)
+* Control language block delimiters (`ladder.md`, `structured-text.md`,
+  `function-block-diagram.md`, `sequential-function-chart.md`)
 * Ladder Diagram textual representation and rung structure
 * Ladder contact-expression operator binding (power-flow binding)
 * Standard element vocabulary (IEC 61131-3 names; no vendor mnemonics)

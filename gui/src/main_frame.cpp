@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "frontend.h"
+#include "theme.h"
 
 namespace {
 
@@ -119,6 +120,7 @@ void MainFrame::buildMenus() {
 
 void MainFrame::buildLayout() {
     auto* root = new wxPanel(this);
+    root->SetBackgroundColour(theme::panel());
 
     auto* buttons = new wxBoxSizer(wxHORIZONTAL);
     auto addButton = [&](const wxString& label, void (MainFrame::*action)()) {
@@ -158,6 +160,10 @@ void MainFrame::buildLayout() {
     log_ = new wxTextCtrl(output_, wxID_ANY, "", wxDefaultPosition, wxDefaultSize,
                           wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
     log_->SetFont(wxFont(wxFontInfo(10).Family(wxFONTFAMILY_TELETYPE)));
+    for (wxWindow* pane : {static_cast<wxWindow*>(problems_), static_cast<wxWindow*>(log_)}) {
+        pane->SetBackgroundColour(theme::background());
+        pane->SetForegroundColour(theme::text());
+    }
     output_->AddPage(problems_, "Problems");
     output_->AddPage(log_, "Log");
 
@@ -374,8 +380,8 @@ void MainFrame::showProblems() {
         problems_->SetItem(row, 1, isError ? "Error" : "Warning");
         problems_->SetItem(row, 2, diagnostic.id);
         problems_->SetItem(row, 3, wxString::FromUTF8(diagnostic.message.c_str()));
-        problems_->SetItemTextColour(row, isError ? wxColour(0xB0, 0x10, 0x10)
-                                                  : wxColour(0x8A, 0x55, 0x00));
+        problems_->SetItemTextColour(row, isError ? theme::error()
+                                                  : theme::warning());
     }
     problems_->Thaw();
     output_->SetPageText(0, diagnostics_.empty()

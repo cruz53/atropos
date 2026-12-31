@@ -4,6 +4,8 @@
 
 #include <algorithm>
 
+#include "theme.h"
+
 namespace {
 
 constexpr int kErrorIndicator = 8;
@@ -11,7 +13,9 @@ constexpr int kWarningIndicator = 9;
 
 const char* const kKeywords =
     "program end_program var end_var ladder end_ladder rung st end_st fbd end_fbd sfc end_sfc "
-    "true false";
+    "true false if then elsif else end_if case of end_case for to by do end_for while "
+    "end_while repeat until end_repeat exit continue and or xor not mod network wire step "
+    "end_step initial transition from when action end_action";
 // The lexer has one keyword list, so types and standard elements share it.
 const char* const kStandardNames =
     " bool sint int dint lint usint uint udint ulint real lreal time"
@@ -23,20 +27,19 @@ SourceEditor::SourceEditor(wxWindow* parent) : wxStyledTextCtrl(parent, wxID_ANY
     wxFontInfo font = wxFontInfo(10).Family(wxFONTFAMILY_TELETYPE);
     if (wxFontEnumerator::IsValidFacename("Consolas")) font.FaceName("Consolas");
     StyleSetFont(wxSTC_STYLE_DEFAULT, wxFont(font));
-    StyleSetForeground(wxSTC_STYLE_DEFAULT, wxColour(0x20, 0x20, 0x20));
-    StyleSetBackground(wxSTC_STYLE_DEFAULT, *wxWHITE);
+    StyleSetForeground(wxSTC_STYLE_DEFAULT, theme::text());
+    StyleSetBackground(wxSTC_STYLE_DEFAULT, theme::background());
     StyleClearAll();
 
     // Pascal has the same comments, strings, and case rules as Atropos.
     SetLexer(wxSTC_LEX_PASCAL);
     SetKeyWords(0, wxString(kKeywords) + kStandardNames);
-    const wxColour comment(0x2E, 0x7D, 0x32);
     for (int style : {wxSTC_PAS_COMMENT, wxSTC_PAS_COMMENT2, wxSTC_PAS_COMMENTLINE}) {
-        StyleSetForeground(style, comment);
+        StyleSetForeground(style, theme::comment());
     }
-    StyleSetForeground(wxSTC_PAS_WORD, wxColour(0x15, 0x4F, 0xA8));
+    StyleSetForeground(wxSTC_PAS_WORD, theme::keyword());
     StyleSetBold(wxSTC_PAS_WORD, true);
-    StyleSetForeground(wxSTC_PAS_NUMBER, wxColour(0x9A, 0x4B, 0x00));
+    StyleSetForeground(wxSTC_PAS_NUMBER, theme::number());
 
     SetTabWidth(4);
     SetIndent(4);
@@ -44,18 +47,21 @@ SourceEditor::SourceEditor(wxWindow* parent) : wxStyledTextCtrl(parent, wxID_ANY
     SetScrollWidth(1);
     SetScrollWidthTracking(true);
     SetCaretLineVisible(true);
-    SetCaretLineBackground(wxColour(0xF1, 0xF5, 0xFB));
+    SetCaretLineBackground(theme::currentLine());
+    SetCaretForeground(theme::text());
+    SetSelBackground(true, theme::selectedText());
     SetYCaretPolicy(wxSTC_CARET_SLOP | wxSTC_CARET_EVEN, 4);
 
-    StyleSetForeground(wxSTC_STYLE_LINENUMBER, wxColour(0x80, 0x80, 0x80));
-    StyleSetBackground(wxSTC_STYLE_LINENUMBER, wxColour(0xF7, 0xF7, 0xF7));
+    StyleSetForeground(wxSTC_STYLE_LINENUMBER, theme::dimText());
+    StyleSetBackground(wxSTC_STYLE_LINENUMBER, theme::background());
     SetMarginType(0, wxSTC_MARGIN_NUMBER);
-    SetMarginWidth(1, FromDIP(6));
+    SetMarginWidth(1, 0);
+    SetMarginLeft(FromDIP(6));
 
     IndicatorSetStyle(kErrorIndicator, wxSTC_INDIC_SQUIGGLE);
-    IndicatorSetForeground(kErrorIndicator, wxColour(0xD0, 0x1F, 0x1F));
+    IndicatorSetForeground(kErrorIndicator, theme::error());
     IndicatorSetStyle(kWarningIndicator, wxSTC_INDIC_SQUIGGLE);
-    IndicatorSetForeground(kWarningIndicator, wxColour(0xC7, 0x7C, 0x00));
+    IndicatorSetForeground(kWarningIndicator, theme::warning());
 
     updateLineNumberWidth();
     Bind(wxEVT_STC_CHANGE, [this](wxStyledTextEvent& event) {

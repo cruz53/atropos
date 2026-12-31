@@ -14,7 +14,7 @@ cmake --preset gui
 cmake --build --preset gui
 ```
 
-The first build downloads the wxWidgets source (about 27 MB) and compiles it, which
+The first build downloads the wxWidgets source (about 34 MB) and compiles it, which
 takes several minutes. Later builds compile only what changed. The program is
 `build-gui\gui\atropos.exe` on Windows, a single file that needs no installation.
 On Linux it is `build-gui/gui/atropos`, and the GTK 3 development package is
@@ -44,6 +44,7 @@ compiler does not generate code yet.
 | `src/main_frame` | The window: menus, files, problems, log |
 | `src/source_editor` | The text side |
 | `src/ladder_canvas` | The drawing side: paints, scrolls, zooms |
+| `src/theme.h` | Every color. The application is dark; change it here |
 | `../view/src/ladder_picture` | Decides where every wire and contact goes |
 
 `ladder_picture` does not use wxWidgets. The tests treat its drawings as circuits and

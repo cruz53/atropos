@@ -102,8 +102,9 @@ and Sequential Function Chart logic while sharing a common type and variable
 system.
 
 In the following example, the Ladder Diagram body reflects the current
-working draft of the Atropos ladder format. The ST and SFC bodies remain
-conceptual only, and the variable declarations are left out:
+working draft of the Atropos ladder format, which the compiler accepts. The ST,
+FBD, and SFC bodies follow the drafts in `spec/` and are not implemented yet. The
+variable declarations are left out:
 
 ```text
 PROGRAM BatchSystem
@@ -118,19 +119,33 @@ END_LADDER
 
 ST FlowCalculation
 
-    FlowTotal := FlowTotal + FlowRate;
+    IF PumpRun THEN
+        FlowTotal := FlowTotal + FlowRate;
+    END_IF;
 
 END_ST
 
 
+FBD Alarms
+
+    NETWORK HighTemp
+        WIRE TooHot := GT(TankTemp, 80.0);
+        AND(TooHot, !AlarmBypass) -> HighTempAlarm;
+
+END_FBD
+
+
 SFC BatchSequence
 
-    STEP Idle INITIAL;
+    STEP Idle INITIAL
+    END_STEP
 
-    TRANSITION StartBatch
-        WHEN StartCommand;
+    STEP Filling
+        -> FillValve;
+    END_STEP
 
-    STEP Filling;
+    TRANSITION StartBatch FROM Idle TO Filling WHEN StartCommand;
+    TRANSITION Full FROM Filling TO Idle WHEN HighLevel;
 
 END_SFC
 
@@ -425,7 +440,8 @@ The immediate priorities are:
    `spec/type-system.md`)*
 5. Define the initial textual Ladder Diagram representation.
    *(working draft in `spec/ladder.md`)*
-6. Define the Structured Text language profile.
+6. Define the Structured Text language profile, and the text forms of FBD and
+   SFC. *(drafts in `spec/`)*
 7. Define the Atropos intermediate representation.
 8. Define the compiler/runtime ABI boundary.
 9. Build the first parser and semantic analysis prototype. *(working
