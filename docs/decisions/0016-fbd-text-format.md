@@ -1,6 +1,6 @@
 # 0016: FBD text has one box per statement
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-30
 **Specified in:** `spec/function-block-diagram.md`
 

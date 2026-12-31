@@ -1,0 +1,40 @@
+// Function Block Diagram that is all correct (spec/function-block-diagram.md).
+
+PROGRAM Diagrams
+
+VAR
+    TankTemp, SpeedSetpoint, SpeedTrim, MaxSpeed, SpeedOut : REAL;
+    AlarmBypass, HighTempAlarm, PumpRun, StartPB, StopPB, MotorRun, Copy, Copy2, Wire : BOOL;
+    AlarmDelay : TON;
+    Parts : CTUD;
+    Count : INT;
+END_VAR
+
+FBD TankControl
+
+    NETWORK HighTempAlarm
+        WIRE TooHot := GT(TankTemp, 80.0);
+        AlarmDelay:TON(IN := TooHot, PT := T#3s);
+        AND(AlarmDelay.Q, !AlarmBypass) -> HighTempAlarm;
+
+    NETWORK SpeedCommand
+        WIRE Trimmed := ADD(SpeedSetpoint, SpeedTrim);
+        WIRE Limited := LIMIT(0.0, Trimmed, MaxSpeed);
+        SEL(PumpRun, 0.0, Limited) -> SpeedOut;
+
+    // Reads MotorRun from the scan before.
+    NETWORK SealIn
+        WIRE Demand := OR(StartPB, MotorRun);
+        AND(Demand, !StopPB) -> MotorRun;
+
+    // A wire name can be used again in another network.
+    NETWORK Counting
+        WIRE Demand := AND(PumpRun, StartPB, !StopPB);
+        Parts:CTUD(CU := Demand, CD := !Demand, R := FALSE, PV := 24);
+        Parts.CV -> Count;
+        !Parts.QU -> Copy -> Copy2;
+        TRUE -> Wire;
+
+END_FBD
+
+END_PROGRAM

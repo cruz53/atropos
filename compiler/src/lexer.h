@@ -35,6 +35,18 @@ enum class TokenKind {
     Bang,       // !
     LParen,     // (
     RParen,     // )
+    // Structured Text only
+    DotDot,        // ..
+    Plus,          // +
+    Minus,         // -
+    Star,          // *
+    Slash,         // /
+    Less,          // <
+    LessEqual,     // <=
+    Greater,       // >
+    GreaterEqual,  // >=
+    Equal,         // =
+    NotEqual,      // <>
 };
 
 struct Token {
@@ -55,11 +67,6 @@ public:
     Lexer(std::string_view source, Diagnostics& diagnostics);
 
     Token next();
-
-    // Skips raw text up to and including the given word, ignoring matches inside
-    // comments and strings. Used to step over control languages that are not
-    // supported yet. Returns false if the file ends first.
-    bool skipPastWord(std::string_view word);
 
 private:
     bool atEnd() const { return offset_ >= source_.size(); }

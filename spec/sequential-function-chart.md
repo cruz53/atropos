@@ -1,6 +1,6 @@
 # Atropos Sequential Function Chart Specification
 
-**Document status:** Working draft, not implemented
+**Document status:** Working draft. The compiler checks it; nothing runs it yet.
 **Specification version:** 0.1
 
 ## 1. Scope
@@ -120,8 +120,8 @@ step belongs in the step, as `-> X`.
 The first time a chart runs, the initial step becomes active and no transition is
 tested. On every scan after that:
 
-1. If there is a `RESET WHEN` condition and it is TRUE, every step ends, the initial
-   step becomes active, and steps 2 and 3 are skipped. `EXIT` actions do not run.
+1. If a `RESET WHEN` or `CLEAR WHEN` condition is TRUE, the chart returns to its initial
+   step (§6.1), and steps 2 and 3 are skipped. `EXIT` actions do not run.
 2. Transitions from the steps that are already active are tested, in source order. All
    conditions use values from before any step changes. A step can be left by only one
    transition.
@@ -137,14 +137,32 @@ A chart moves at most one transition along each path per scan. **Every step that
 active stays active for at least one whole scan**, even if the transition after it is
 already TRUE.
 
-### 6.1 Reset
+### 6.1 Reset and Clear
 
-`RESET WHEN` holds the chart in its initial step for as long as the condition is TRUE.
-Plain `->` outputs turn off, except those of the initial step. Variables set with `(S)`
-are **not** cleared, because the chart cannot know whether that is safe.
+A chart can have either condition, or both, written in this order:
 
-`RESET WHEN` is a sequencing feature. It is not a safety function, and shall not take
-the place of a hardwired or safety-rated stop.
+```sfc
+SFC BatchSequence RESET WHEN !EStopOK CLEAR WHEN ClearPB
+```
+
+| | Goes to the initial step | Variables set with `(S)` |
+|---|---|---|
+| `RESET WHEN` | Yes | Keep their values |
+| `CLEAR WHEN` | Yes | Turned off |
+
+* The chart is held in its initial step for as long as the condition is TRUE. That step
+  starts again on the first scan, so its time restarts and its `ENTRY` actions run once.
+* Plain `->` outputs turn off, except those of the initial step.
+* `CLEAR` turns off every variable that a step of this chart drives with `(S)`. This
+  happens before the outputs of the initial step are written. Variables set inside an
+  action are not included.
+* If both are TRUE, `CLEAR` applies.
+
+`RESET` keeps `(S)` variables because the chart cannot know whether turning them off is
+safe. `CLEAR` is for when the program's author does know.
+
+Neither is a safety function. They shall not take the place of a hardwired or
+safety-rated stop.
 
 ## 7. Checks
 
@@ -176,13 +194,17 @@ win because one above it from the same step has the same condition.
 * Each transition is a bar across the line between steps, labeled with its name and
   condition.
 * Transitions that leave one step branch from a single line, left to right in source
-  order. Parallel paths start and end at a double line.
-* A transition back to an earlier step is drawn as an arrow to that step's name.
+  order, and are numbered in the order they are tested.
+* Parallel paths start and end at a double line.
+* Each step is drawn once. A transition to a step that is already drawn elsewhere ends in
+  an arrow with that step's name.
+* Actions written in LADDER or FBD are drawn below the chart.
 
 ## 10. Draft Grammar
 
 ```ebnf
 body       = "SFC" ident [ "RESET" "WHEN" contact_expr ]
+             [ "CLEAR" "WHEN" contact_expr ]
              { step | transition | action } "END_SFC" ;
 step       = "STEP" ident [ "INITIAL" ] { output | run } "END_STEP" ;
 output     = "->" ref [ "(" ( "S" | "R" ) ")" ] ";" ;
@@ -195,12 +217,15 @@ action     = "ACTION" ident ":" ( "ST" | "LADDER" | "FBD" )
 
 `contact_expr` is `expr` from `ladder.md` §6, without `fb_call`.
 
-## 11. Decisions to Review
+## 11. Decisions
 
-1. **No extra scan when a step ends (§5).** Draft: none, with `EXIT` actions for cleanup.
-   Some systems run an action one last time so that its coils and timers drop out.
-2. **`RESET WHEN` (§6.1).** Draft: built in, goes to the initial step, and leaves `(S)`
-   variables alone.
-3. **Hold.** There is no way to freeze a chart in place yet. `HOLD WHEN` could work like
-   `RESET WHEN`, if you need it.
-4. **Timed qualifiers (§8).** Draft: left out, because the step time covers them.
+Decided:
+
+* No extra scan when a step ends (§5).
+* `RESET WHEN` keeps `(S)` variables, and `CLEAR WHEN` turns them off (§6.1).
+
+Still to review:
+
+1. **Hold.** There is no way to freeze a chart in place. `HOLD WHEN` could work like
+   `RESET WHEN`, if it is needed.
+2. **Timed qualifiers (§8).** Draft: left out, because the step time covers them.

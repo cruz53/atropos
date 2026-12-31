@@ -127,6 +127,230 @@ struct LadderBody {
     std::vector<Rung> rungs;
 };
 
+// ---------------------------------------------------------------------------
+// Structured Text
+
+struct StExpression;
+using StExpressionPtr = std::unique_ptr<StExpression>;
+
+// -Speed or NOT Running
+struct StNegation {
+    enum class Kind { Minus, Not };
+    Kind kind;
+    StExpressionPtr operand;
+};
+
+struct StOperationStep {
+    std::string op;  // Upper case: "+", "MOD", "<=", "AND".
+    SourcePos pos;
+    StExpressionPtr operand;
+};
+
+// A + B - C: the first operand, then each step in turn, left to right. All the
+// steps have the same precedence. Like a ladder chain, this is a flat list, so a
+// long sum does not make a deep tree.
+struct StOperation {
+    StExpressionPtr first;
+    std::vector<StOperationStep> steps;  // Never empty.
+};
+
+// MAX(A, B)
+struct StFunctionCall {
+    std::string name;  // Upper case.
+    std::vector<StExpressionPtr> arguments;
+};
+
+struct StExpression {
+    SourcePos pos;
+    std::variant<Value, StNegation, StOperation, StFunctionCall> node;
+};
+
+struct StStatement;
+using StStatements = std::vector<std::unique_ptr<StStatement>>;
+
+struct StAssignment {
+    Reference target;
+    StExpressionPtr value;
+};
+
+struct StParameter {
+    std::string name;  // Upper case.
+    SourcePos pos;
+    StExpressionPtr value;
+};
+
+// Timer1(IN := Run, PT := T#3s);
+struct StBlockCall {
+    std::string instance;
+    std::vector<StParameter> parameters;
+};
+
+struct StIf {
+    struct Branch {
+        StExpressionPtr condition;  // Null if it has a syntax error.
+        StStatements statements;
+    };
+    std::vector<Branch> branches;  // IF, then each ELSIF.
+    StStatements otherwise;
+};
+
+struct StCase {
+    struct Label {
+        NumberLiteral low;
+        NumberLiteral high;  // The same as low, unless it is a range.
+    };
+    struct Branch {
+        std::vector<Label> labels;
+        StStatements statements;
+    };
+    StExpressionPtr selector;  // Null if it has a syntax error.
+    std::vector<Branch> branches;
+    StStatements otherwise;
+};
+
+struct StFor {
+    Reference variable;
+    StExpressionPtr from;  // Null, like the next two, if there is a syntax error.
+    StExpressionPtr to;
+    StExpressionPtr by;    // Also null if there is no BY.
+    StStatements statements;
+};
+
+struct StWhile {
+    StExpressionPtr condition;  // Null if it has a syntax error.
+    StStatements statements;
+};
+
+struct StRepeat {
+    StStatements statements;
+    StExpressionPtr until;  // Null if it has a syntax error.
+};
+
+struct StExit {};
+struct StContinue {};
+
+struct StStatement {
+    SourcePos pos;
+    std::variant<StAssignment, StBlockCall, StIf, StCase, StFor, StWhile, StRepeat, StExit,
+                 StContinue>
+        node;
+};
+
+struct StBody {
+    std::string name;
+    SourcePos pos;
+    StStatements statements;
+};
+
+// ---------------------------------------------------------------------------
+// Function Block Diagram
+
+// One input of a box. '!' draws as a circle on the pin.
+struct FbdInput {
+    bool inverted = false;
+    Value value;
+};
+
+// GT(TankTemp, 80.0)
+struct FbdFunction {
+    std::string name;  // Upper case.
+    SourcePos pos;
+    std::vector<FbdInput> inputs;
+};
+
+// WIRE TooHot := GT(TankTemp, 80.0);
+struct FbdWire {
+    std::string name;
+    FbdFunction function;
+};
+
+struct FbdPin {
+    std::string name;  // Upper case.
+    SourcePos pos;
+    FbdInput input;
+};
+
+// AlarmDelay:TON(IN := TooHot, PT := T#3s);
+struct FbdBlock {
+    std::string instance;
+    std::string type;  // Upper case.
+    SourcePos typePos;
+    std::vector<FbdPin> pins;
+};
+
+// AND(A, B) -> Alarm;   or   AlarmDelay.Q -> Alarm;
+struct FbdOutput {
+    std::variant<FbdFunction, FbdInput> source;
+    std::vector<Reference> targets;  // Never empty.
+};
+
+struct FbdStatement {
+    SourcePos pos;
+    SourcePos end;
+    std::variant<FbdWire, FbdBlock, FbdOutput> node;
+};
+
+struct FbdNetwork {
+    std::string name;
+    SourcePos pos;
+    SourcePos end;
+    bool damaged = false;  // Some statement has a syntax error and is missing.
+    std::vector<FbdStatement> statements;
+};
+
+struct FbdBody {
+    std::string name;
+    SourcePos pos;
+    std::vector<FbdNetwork> networks;
+};
+
+// ---------------------------------------------------------------------------
+// Sequential Function Chart
+
+// DO CountBatch(ENTRY);
+struct SfcRun {
+    enum class When { WhileActive, Entry, Exit };
+    Reference action;
+    When when = When::WhileActive;
+};
+
+struct SfcStep {
+    std::string name;
+    SourcePos pos;
+    SourcePos end;
+    bool initial = false;
+    std::vector<std::variant<Coil, SfcRun>> items;  // What the step drives and runs.
+};
+
+struct SfcTransition {
+    std::string name;
+    SourcePos pos;
+    SourcePos end;
+    std::vector<Reference> from;  // More than one joins parallel paths.
+    std::vector<Reference> to;    // More than one starts parallel paths.
+    std::unique_ptr<Expression> condition;
+};
+
+struct SfcAction {
+    std::string name;
+    SourcePos pos;
+    std::variant<StBody, LadderBody, FbdBody> logic;
+};
+
+struct SfcBody {
+    std::string name;
+    SourcePos pos;
+    std::unique_ptr<Expression> reset;  // RESET WHEN. Null if there is none.
+    std::unique_ptr<Expression> clear;  // CLEAR WHEN. Null if there is none.
+    std::vector<SfcStep> steps;
+    std::vector<SfcTransition> transitions;
+    std::vector<SfcAction> actions;
+};
+
+// ---------------------------------------------------------------------------
+
+using Body = std::variant<LadderBody, StBody, FbdBody, SfcBody>;
+
 // StartPB, StopPB : BOOL;   or   Speed : INT := 100;
 struct Declaration {
     std::vector<Reference> names;
@@ -139,7 +363,7 @@ struct Program {
     std::string name;
     SourcePos pos;
     std::vector<Declaration> declarations;
-    std::vector<LadderBody> bodies;  // In execution order.
+    std::vector<Body> bodies;  // In execution order.
 };
 
 struct SourceFile {

@@ -1,0 +1,101 @@
+// Mistakes in Sequential Function Charts.
+
+PROGRAM ChartMistakes
+
+VAR
+    A, B, X, Y, Z : BOOL;
+    Count : INT;
+    T1 : TON;
+END_VAR
+
+SFC Syntax
+    STEP One INITIAL
+        X := TRUE;                              //! ATP0250
+        -> X(L);                                //! ATP0216
+        DO Work(SOMETIMES);                     //! ATP0250
+        DO Missing;                             //! ATP0501
+    END_STEP
+    STEP Two                                    //! ATP0203
+        -> Y;
+    TRANSITION T12 FROM One TO Two WHEN A;
+    TRANSITION T21 FROM Two TO One;             //! ATP0224
+    TRANSITION Back FROM Two TO One WHEN !(A | B);          //! ATP0211
+    TRANSITION Back2 FROM Two TO One WHEN A AND B;          //! ATP0204
+    TRANSITION Back3 FROM Two TO One WHEN A;
+    ACTION Work : PASCAL                        //! ATP0251
+        X := 1;
+    END_ACTION
+    ACTION Unused : ST                          //! ATP0502
+        Count := 1;
+    END_ACTION
+    Nonsense;                                   //! ATP0202
+END_SFC
+
+SFC Meaning
+    STEP Start INITIAL
+        -> Z;
+        -> Count;                               //! ATP0403
+    END_STEP
+    STEP Next
+        -> Z(S);                                //! ATP0503
+    END_STEP
+    STEP One                                    //! ATP0301
+    END_STEP
+    STEP X                                      //! ATP0301
+    END_STEP
+    TRANSITION Go FROM Start TO Nowhere WHEN A; //! ATP0504
+    TRANSITION Go FROM Next TO Start WHEN Count;            //! ATP0301 ATP0403
+    TRANSITION Wait FROM Start TO Next WHEN T1:TON(PT := T#1s);     //! ATP0510
+END_SFC
+
+SFC NoStart                                     //! ATP0505
+    STEP N1
+    END_STEP
+END_SFC
+
+SFC TwoStarts
+    STEP S1 INITIAL
+    END_STEP
+    STEP S2 INITIAL                             //! ATP0505
+    END_STEP
+END_SFC
+
+SFC DeadEnds
+    STEP D1 INITIAL
+    END_STEP
+    STEP D2                                     //! ATP0507
+    END_STEP
+    STEP D3                                     //! ATP0506
+    END_STEP
+    TRANSITION D12 FROM D1 TO D2 WHEN A;
+END_SFC
+
+SFC NeverTogether
+    STEP P1 INITIAL
+    END_STEP
+    STEP P2
+    END_STEP
+    TRANSITION P12 FROM P1 TO P2 WHEN A;
+    TRANSITION P21 FROM P2 TO P1 WHEN A;
+    TRANSITION PBoth FROM (P1, P2) TO P1 WHEN A;            //! ATP0508
+END_SFC
+
+SFC Leak
+    STEP L1 INITIAL
+    END_STEP
+    STEP LA
+    END_STEP
+    STEP LB
+    END_STEP
+    TRANSITION Split FROM L1 TO (LA, LB) WHEN A;
+    TRANSITION Escape FROM LA TO L1 WHEN B;                 //! ATP0508
+    TRANSITION Join FROM (LA, LB) TO L1 WHEN A;
+END_SFC
+
+ST Outside
+    One.X := TRUE;                              //! ATP0408
+    Count := One.T;                             //! ATP0404
+    A := One;                                   //! ATP0403
+END_ST
+
+END_PROGRAM

@@ -47,11 +47,6 @@ LADDER Checks
     RUNG UserBlock    A & V1:Valve() -> X(S);             //! ATP0302
 END_LADDER
 
-ST Later                                                  //! ATP0901
-    x := y + 1; // END_ST in a comment
-    s := 'END_ST in a string';
-END_ST
-
 LADDER Checks                                             //! ATP0301
 END_LADDER
 

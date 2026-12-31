@@ -1,6 +1,6 @@
 # 0015: Structured Text follows IEC
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-30
 **Specified in:** `spec/structured-text.md`, `spec/language.md` §3.4
 
@@ -13,7 +13,7 @@ leaves some behavior to each vendor, including overflow and evaluation order.
 
 Use IEC syntax unchanged where it is covered. Fix the behavior that IEC leaves open, so
 that a program does the same thing on every target. Words reserved by ST are reserved in
-every control language.
+every control language. Integer overflow is chosen for each project (0018).
 
 ## Consequences
 

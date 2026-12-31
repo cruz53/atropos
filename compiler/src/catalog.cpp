@@ -1,5 +1,7 @@
 #include "catalog.h"
 
+#include <set>
+
 #include "text.h"
 
 namespace atropos {
@@ -58,5 +60,23 @@ bool isComparisonName(std::string_view name) {
 }
 
 bool isActionName(std::string_view name) { return sameName(name, "MOVE"); }
+
+bool isReservedWord(std::string_view name) {
+    static const std::set<std::string> words = {
+        "IF",     "THEN",  "ELSIF", "ELSE", "CASE",     "OF",  "FOR", "TO",
+        "BY",     "DO",    "WHILE", "REPEAT", "UNTIL",  "EXIT", "CONTINUE",
+        "RETURN", "AND",   "OR",    "XOR",  "NOT",      "MOD",
+    };
+    return words.count(toUpper(name)) != 0 || isClosingWord(name);
+}
+
+bool isClosingWord(std::string_view name) {
+    static const std::set<std::string> words = {
+        "END_PROGRAM", "END_VAR",  "END_LADDER", "END_ST",     "END_FBD",  "END_SFC",
+        "END_IF",      "END_CASE", "END_FOR",    "END_WHILE",  "END_REPEAT",
+        "END_STEP",    "END_ACTION",
+    };
+    return words.count(toUpper(name)) != 0;
+}
 
 }  // namespace atropos

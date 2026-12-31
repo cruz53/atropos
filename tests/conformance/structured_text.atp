@@ -1,0 +1,78 @@
+// Structured Text that is all correct (spec/structured-text.md).
+
+PROGRAM TextExamples
+
+VAR
+    PumpRun, FlowOK, ResetPB, BatchDone, Any, S, End_Switch : BOOL;
+    FlowTotal, FlowRate, ScanSeconds, BatchTarget, Temp, Limit : REAL;
+    RecipeNumber, Count, Total, i, j : INT;
+    Big : DINT;
+    Small : SINT;
+    Precise : LREAL;
+    BatchTimer : TON;
+    Boxes : CTU;
+    Delay : TIME := T#2s;
+END_VAR
+
+ST FlowCalculation
+
+    // The example from the specification.
+    IF PumpRun AND FlowOK THEN
+        FlowTotal := FlowTotal + FlowRate * ScanSeconds;
+    ELSIF ResetPB THEN
+        FlowTotal := 0.0;
+    END_IF;
+
+    CASE RecipeNumber OF
+        1:      BatchTarget := 100.0;
+        2, 3:   BatchTarget := 250.0;
+        4..9:   BatchTarget := 500.0;
+        -5..-1: ;
+    ELSE
+        BatchTarget := 0.0;
+    END_CASE;
+
+    BatchTimer(IN := FlowTotal >= BatchTarget, PT := T#2s);
+    BatchDone := BatchTimer.Q;
+END_ST
+
+ST Expressions
+    Count := Count-1;                       // Subtraction without spaces.
+    Count := Count - -1;
+    Count := (2 + 3) * 4 - 20 / 3 MOD 4;    // Worked out by the compiler.
+    Big := Count;
+    Big := INT_TO_DINT(Count) * 1000;
+    Temp := Temp * 2 + Count;
+    Precise := Temp / 3;
+    Temp := DINT_TO_REAL(Big);
+    Any := NOT PumpRun AND (Count > 5 OR Count <> Total) XOR S;
+    Any := (Count > 5) = PumpRun;
+    Any := Count <> 0 AND Total / Count > 3;
+    Delay := Delay + T#500ms - BatchTimer.ET;
+    Any := BatchTimer.ET > T#1s;
+    Count := LIMIT(0, Count, 100);
+    Count := MAX(Count, Total, 5);
+    Temp := SEL(PumpRun, 0.0, Limit);
+    Temp := SQRT(ABS(Temp)) + SIN(0.5);
+    Big := TRUNC(Temp);
+    if any then count := 1; end_if;         // Case does not matter.
+    End_Switch := TRUE;                     // Not a reserved word.
+END_ST
+
+ST Loops
+    FOR i := 1 TO 10 DO
+        FOR j := 10 TO 1 BY -1 DO
+            IF i = j THEN CONTINUE; END_IF;
+            Total := Total + i * j;
+            IF Total > 1000 THEN EXIT; END_IF;
+        END_FOR;
+    END_FOR;
+    WHILE Count < 10 DO Count := Count + 1; END_WHILE;
+    REPEAT
+        Count := Count - 1;
+    UNTIL Count <= 0 END_REPEAT;
+    Boxes(CU := PumpRun, R := ResetPB, PV := 24);
+    Small := 5;
+END_ST
+
+END_PROGRAM

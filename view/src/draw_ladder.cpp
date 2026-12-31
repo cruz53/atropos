@@ -1,21 +1,17 @@
-#include "ladder_picture.h"
+// Ladder drawings: contacts, coils, branches, and blocks between two power rails.
+#include "drawing.h"
 
 #include <algorithm>
 #include <utility>
 
 #include "catalog.h"
 
-namespace atropos {
+namespace atropos::drawing {
 
 namespace {
 
-constexpr int kMargin = 16;         // Around the whole picture.
-constexpr int kLead = 14;           // Shortest wire on each side of an element.
-constexpr int kLineHeight = 18;     // One line of text.
 constexpr int kJunction = 12;       // From a branch's vertical wire to its contents.
 constexpr int kBranchGap = 6;       // Between one branch and the next.
-constexpr int kBoxPadding = 8;
-constexpr int kRungPadding = 10;    // Below a rung.
 
 // A drawn piece of a rung. Its shapes are placed relative to the point where its
 // wire enters on the left. The wire leaves at (width, 0).
@@ -25,46 +21,6 @@ struct Piece {
     int below = 0;  // Space needed below the wire.
     std::vector<Shape> shapes;
 };
-
-Shape line(Shape::Kind kind, int x, int y, int x2, int y2) {
-    Shape shape;
-    shape.kind = kind;
-    shape.x = x;
-    shape.y = y;
-    shape.x2 = x2;
-    shape.y2 = y2;
-    return shape;
-}
-
-Shape wire(int x, int y, int x2, int y2) { return line(Shape::Kind::Wire, x, y, x2, y2); }
-
-Shape text(int x, int y, std::string content, Shape::Align align, Shape::Role role) {
-    Shape shape;
-    shape.kind = Shape::Kind::Text;
-    shape.x = x;
-    shape.y = y;
-    shape.text = std::move(content);
-    shape.align = align;
-    shape.role = role;
-    return shape;
-}
-
-void append(std::vector<Shape>& to, std::vector<Shape> shapes, int dx, int dy) {
-    for (Shape& shape : shapes) {
-        shape.x += dx;
-        shape.x2 += dx;
-        shape.y += dy;
-        shape.y2 += dy;
-        to.push_back(std::move(shape));
-    }
-}
-
-std::string toText(const Value& value) {
-    if (const auto* variable = std::get_if<Reference>(&value)) return variable->name;
-    if (const auto* number = std::get_if<NumberLiteral>(&value)) return number->text;
-    if (const auto* time = std::get_if<TimeLiteral>(&value)) return time->text;
-    return std::get<BoolLiteral>(value).value ? "TRUE" : "FALSE";
-}
 
 class Drawer {
 public:
@@ -236,24 +192,33 @@ struct RungPieces {
     int width() const { return condition.width + kJunction + targetWidth(); }
 };
 
-RungPicture placeRung(const Rung& rung, RungPieces pieces, int top, int left, int right) {
-    RungPicture picture;
-    picture.name = rung.name;
-    picture.pos = rung.pos;
-    picture.end = rung.end;
-    picture.top = top;
-    std::vector<Shape>& shapes = picture.shapes;
-    shapes.push_back(text(left + kBoxPadding, top + kLineHeight / 2 + 2, rung.name,
-                          Shape::Align::Left, Shape::Role::RungName));
-    const int contentTop = top + kLineHeight + 6;
+}  // namespace
+
+Drawn drawRung(const Rung& rung, const MeasureText& measure, int pictureWidth) {
+    const int left = kMargin;
+    const int right = pictureWidth - kMargin;
+    const int contentTop = kLineHeight + 6;
+
+    Drawn drawn;
+    PictureItem& item = drawn.item;
+    std::vector<Shape>& shapes = item.shapes;
+    item.name = rung.name;
+    shapes.push_back(text(left + kBoxPadding, kLineHeight / 2 + 2, rung.name, Shape::Align::Left,
+                          Shape::Role::RungName));
 
     if (!rung.condition) {
-        picture.damaged = true;
+        item.damaged = true;
         shapes.push_back(text(left + kBoxPadding, contentTop + kLineHeight / 2,
                               "This rung has an error, so it cannot be drawn.",
                               Shape::Align::Left, Shape::Role::Error));
-        picture.height = contentTop + kLineHeight + kRungPadding - top;
+        item.height = contentTop + kLineHeight + kItemPadding;
     } else {
+        const Drawer drawer(measure);
+        RungPieces pieces;
+        pieces.condition = drawer.draw(*rung.condition);
+        for (const Target& target : rung.targets) pieces.targets.push_back(drawer.draw(target));
+        drawn.width = pieces.width() + 2 * kMargin;
+
         const int axis =
             contentTop + std::max(pieces.condition.above, pieces.targets.front().above);
         int bottom = axis + pieces.condition.below;
@@ -272,64 +237,19 @@ RungPicture placeRung(const Rung& rung, RungPieces pieces, int top, int left, in
             bottom = std::max(bottom, y + target.below);
         }
         if (y > axis) shapes.push_back(wire(split, axis, split, y));
-        picture.height = bottom + kRungPadding - top;
+        item.height = bottom + kItemPadding;
     }
 
-    shapes.push_back(line(Shape::Kind::Rail, left, top, left, top + picture.height));
-    shapes.push_back(line(Shape::Kind::Rail, right, top, right, top + picture.height));
-    return picture;
+    shapes.push_back(line(Shape::Kind::Rail, left, 0, left, item.height));
+    shapes.push_back(line(Shape::Kind::Rail, right, 0, right, item.height));
+
+    Spot spot;
+    spot.width = pictureWidth;
+    spot.height = item.height;
+    spot.pos = rung.pos;
+    spot.end = rung.end;
+    drawn.spots.push_back(spot);
+    return drawn;
 }
 
-}  // namespace
-
-LadderPicture drawLadder(const SourceFile& file, const MeasureText& measure, int minimumWidth) {
-    const Drawer drawer(measure);
-    LadderPicture picture;
-    picture.width = std::max(minimumWidth, 200);
-    int y = kMargin;
-
-    auto heading = [&](const std::string& content) {
-        picture.headings.push_back(text(kMargin, y + kLineHeight / 2, content, Shape::Align::Left,
-                                        Shape::Role::Heading));
-        y += kLineHeight + 8;
-    };
-
-    // First pass: draw the pieces, to learn how wide the picture has to be.
-    std::vector<std::vector<RungPieces>> bodies;
-    for (const Program& program : file.programs) {
-        for (const LadderBody& body : program.bodies) {
-            bodies.emplace_back();
-            for (const Rung& rung : body.rungs) {
-                RungPieces pieces;
-                if (rung.condition) {
-                    pieces.condition = drawer.draw(*rung.condition);
-                    for (const Target& target : rung.targets) {
-                        pieces.targets.push_back(drawer.draw(target));
-                    }
-                    picture.width = std::max(picture.width, pieces.width() + 2 * kMargin);
-                }
-                bodies.back().push_back(std::move(pieces));
-            }
-        }
-    }
-
-    // Second pass: put everything in its place.
-    std::size_t bodyIndex = 0;
-    for (const Program& program : file.programs) {
-        heading("PROGRAM " + program.name);
-        for (const LadderBody& body : program.bodies) {
-            heading("LADDER " + body.name);
-            std::vector<RungPieces>& pieces = bodies[bodyIndex++];
-            for (std::size_t i = 0; i < body.rungs.size(); ++i) {
-                picture.rungs.push_back(placeRung(body.rungs[i], std::move(pieces[i]), y, kMargin,
-                                                  picture.width - kMargin));
-                y += picture.rungs.back().height;
-            }
-            y += kMargin;
-        }
-    }
-    picture.height = y + kMargin;
-    return picture;
-}
-
-}  // namespace atropos
+}  // namespace atropos::drawing

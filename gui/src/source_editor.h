@@ -10,7 +10,9 @@
 
 class SourceEditor : public wxStyledTextCtrl {
 public:
-    explicit SourceEditor(wxWindow* parent);
+    SourceEditor(wxWindow* parent, int textSize);
+
+    void setTextSize(int points);
 
     // The text as UTF-8, which is what the compiler reads.
     std::string source();

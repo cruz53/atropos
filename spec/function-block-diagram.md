@@ -1,6 +1,6 @@
 # Atropos Function Block Diagram Specification
 
-**Document status:** Working draft, not implemented
+**Document status:** Working draft. The compiler checks it; nothing runs it yet.
 **Specification version:** 0.1
 
 ## 1. Scope
@@ -122,12 +122,37 @@ back, so that the one-scan delay is visible.
 
 ## 5. Drawing
 
-The drawing depends only on the source:
+Boxes are placed automatically:
 
 * A box is placed one column to the right of the rightmost box that feeds it.
 * Boxes in the same column are placed from top to bottom in source order.
 * Variables and constants are drawn as labels at the pins they feed.
-* A wire is drawn as a line. Its name may be shown.
+* A wire is drawn as a line. Its name is shown above the box that it comes from.
+
+### 5.1 Moving Boxes
+
+A tool may let the user move a box. Wires are drawn again to follow it, and boxes that
+have not been moved stay where they are placed automatically.
+
+Positions are kept in a separate file, not in the source. The file for `Tank.atp` is
+`Tank.atp.layout`:
+
+```text
+# Program.Body.Network.Box  x  y
+Main.TankControl.HighTempAlarm.TooHot 100 70
+```
+
+* The file is optional. Without it, everything is placed automatically.
+* **It never affects what the program does.** The compiler does not read it.
+* `x` and `y` are measured from the top left of the network, in drawing units.
+* A box is named by its wire or its instance. A box with neither is named by the
+  first variable it drives. If a name is used twice in a network, the second is
+  `Name#2`.
+* In an action of a chart, the action's name goes before the network's.
+* A line for a box that no longer exists is ignored. A renamed box goes back to automatic
+  placement.
+
+Moving a box therefore never appears as a change to the program in version control.
 
 ## 6. Draft Grammar
 
@@ -143,12 +168,17 @@ pin       = ident ":=" input ;
 input     = [ "!" ] ref | literal ;
 ```
 
-## 7. Decisions to Review
+## 7. Decisions
 
-1. **One box per line (§3.2).** Draft: always. Allowing `AND(GT(a, b), c)` would save
-   naming some wires, but one line could then hold several boxes.
-2. **Feedback (§4.1).** Draft: allowed through variables and block outputs, and shown by
+Decided:
+
+* One box per line, always (§3.2).
+* Boxes can be moved, and positions are kept outside the source (§5.1).
+
+Still to review:
+
+1. **Feedback (§4.1).** Draft: allowed through variables and block outputs, and shown by
    name. The compiler could also warn about it.
-3. **`EN` and `ENO`.** Left out. Every box always runs. Conditional execution uses `SEL`
+2. **`EN` and `ENO`.** Left out. Every box always runs. Conditional execution uses `SEL`
    or a different language.
-4. **The word `WIRE`.** `LET` or `NET` would also work.
+3. **The word `WIRE`.** `LET` or `NET` would also work.

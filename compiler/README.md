@@ -1,6 +1,7 @@
 # Atropos Compiler
 
-This is the ladder front end. It reads `.atp` source, reports mistakes, and can
+This is the front end. It reads `.atp` source in Ladder Diagram, Structured Text,
+Function Block Diagram, and Sequential Function Chart, reports mistakes, and can
 print the syntax tree. It does not generate code yet.
 
 ## Build
@@ -34,8 +35,11 @@ atroposc ast FILE      print the syntax tree as JSON
 
 The program is `build/atroposc`, or `build\atroposc.exe` on Windows.
 
-The exit code is 0 for success, 1 for errors in the source, and 2 for a bad
-command line or an unreadable file. Warnings do not affect it.
+The nearest `atropos.project` file, in the folder of FILE or above, is checked too
+(`spec/project-settings.md`).
+
+The exit code is 0 for success, 1 for errors in the source or the settings, and 2 for
+a bad command line or an unreadable file. Warnings do not affect it.
 
 ## How the code is laid out
 
@@ -44,22 +48,24 @@ Source text passes through these in order:
 | File | Job |
 |---|---|
 | `lexer` | Splits text into tokens: names, numbers, times, symbols |
-| `parser` | Builds the syntax tree from the tokens |
+| `parser` | Builds the syntax tree from the tokens. One more file for each language: `parser_st`, `parser_fbd`, `parser_sfc` |
 | `symbols` | Records the declared variables and finds what a name refers to |
-| `check` | Checks types, block inputs, and names, and warns about likely mistakes |
+| `check` | Checks types, block inputs, and names, and warns about likely mistakes. One file for each language: `check_ladder`, `check_st`, `check_fbd`, `check_sfc` |
+| `semantics` | The checks that the languages share |
 | `ast_json` | Prints the tree |
 
 `ast.h` defines the tree and is the best place to start reading. `types` lists the
 elementary types and conversions. `catalog` lists the standard function blocks and
-their pins. `diagnostic` collects the messages.
+their pins, and `functions` the standard functions. `settings` reads and changes
+`atropos.project`. `diagnostic` collects the messages.
 
 `parseExpression` in `parser.cpp` is where power-flow binding happens.
 
 ## Not supported yet
 
-Structured Text, FBD, and SFC bodies are reported as errors and skipped. Global,
-retained, and constant variables, user-defined types and blocks, and conversion
-functions are not defined yet. `spec/type-system.md` §7 has the full list.
+Global, retained, and constant variables, arrays, strings, and user-defined types and
+blocks are not defined yet. `spec/type-system.md` §7 has the full list. `RETURN` is
+reported as not supported.
 
 ## Adding a test
 

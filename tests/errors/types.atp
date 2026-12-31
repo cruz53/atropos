@@ -56,10 +56,10 @@ LADDER Types
     RUNG IntToReal    Start -> MOVE(Level, Temp);         //! ATP0404
     RUNG BadConst     Start -> MOVE(40000, Speed);        //! ATP0405
     RUNG MoveToPin    Start -> MOVE(T#1s, Timer1.PT);     //! ATP0408
-    RUNG MoveBlock    Start -> MOVE(Timer1, Speed);       //! ATP0404
+    RUNG MoveBlock    Start -> MOVE(Timer1, Speed);       //! ATP0403
     RUNG NoCommon     GT(Total, Offset) -> Stop(S);       //! ATP0404
     RUNG TimeVsInt    GT(Delay, Speed) -> Stop(S);        //! ATP0404
-    RUNG BoolOrder    GT(Start, Stop) -> Stop(S);         //! ATP0404 ATP0404
+    RUNG BoolOrder    GT(Start, Stop) -> Stop(S);         //! ATP0404
     RUNG BothConst    GT(1, 2) -> Stop(S);                //! ATP0404
     RUNG IntVsReal    GT(Speed, 80.5) -> Stop(S);         //! ATP0404
     RUNG PinType      Start & Timer1:TON(PT := Speed) -> Stop(S);     //! ATP0404

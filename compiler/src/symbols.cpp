@@ -1,6 +1,7 @@
 #include "symbols.h"
 
 #include <algorithm>
+#include <iterator>
 #include <vector>
 
 #include "text.h"
@@ -31,7 +32,15 @@ std::size_t editDistance(const std::string& a, const std::string& b) {
 
 }  // namespace
 
+Type elementaryType(ElementaryType elementary) {
+    Type type;
+    type.kind = Type::Kind::Elementary;
+    type.elementary = elementary;
+    return type;
+}
+
 std::string nameOf(const Type& type) {
+    if (type.isStep()) return "step";
     if (type.isBlock()) return std::string(type.block->type);
     if (type.isElementary()) return std::string(nameOf(type.elementary));
     return "unknown";
@@ -46,6 +55,21 @@ std::string withArticle(const std::string& typeName) {
 SymbolTable::SymbolTable(const Program& program, Diagnostics& diagnostics)
     : diagnostics_(diagnostics) {
     for (const Declaration& declaration : program.declarations) declare(declaration);
+    for (const Body& body : program.bodies) {
+        const auto* chart = std::get_if<SfcBody>(&body);
+        if (chart == nullptr) continue;
+        for (const SfcStep& step : chart->steps) {
+            Type type;
+            type.kind = Type::Kind::Step;
+            const auto [existing, isNew] =
+                symbols_.emplace(toUpper(step.name), Symbol{step.name, step.pos, type, false});
+            if (!isNew) {
+                diagnostics_.error(step.pos, "ATP0301",
+                                   "step name '" + step.name + "' is already used on line " +
+                                       std::to_string(existing->second.pos.line));
+            }
+        }
+    }
 }
 
 void SymbolTable::declare(const Declaration& declaration) {
@@ -63,7 +87,7 @@ void SymbolTable::declare(const Declaration& declaration) {
 
     for (const Reference& name : declaration.names) {
         const auto [existing, isNew] =
-            symbols_.emplace(toUpper(name.name), Symbol{name.name, name.pos, type});
+            symbols_.emplace(toUpper(name.name), Symbol{name.name, name.pos, type, false});
         if (!isNew) {
             diagnostics_.error(name.pos, "ATP0301",
                                "variable '" + name.name + "' is already declared on line " +
@@ -111,6 +135,14 @@ Type SymbolTable::resolve(const Reference& reference) {
     const auto found = symbols_.find(key);
     if (found == symbols_.end()) {
         // Once per name: one missing declaration should not bury everything else.
+        const auto coming = comingWires_.find(key);
+        if (coming != comingWires_.end()) {
+            diagnostics_.error(reference.pos, "ATP0306",
+                               "wire '" + base + "' is not created until line " +
+                                   std::to_string(coming->second) +
+                                   "; a wire can only be used below that line");
+            return {};
+        }
         if (reported_.insert(key).second) {
             diagnostics_.error(reference.pos, "ATP0401",
                                "'" + base + "' is not declared" + suggestionFor(key));
@@ -122,6 +154,8 @@ Type SymbolTable::resolve(const Reference& reference) {
     if (dot == std::string::npos || type.isUnknown()) return type;
 
     const std::string member = reference.name.substr(dot + 1);
+    if (type.isStep() && sameName(member, "X")) return elementaryType(ElementaryType::Bool);
+    if (type.isStep() && sameName(member, "T")) return elementaryType(ElementaryType::Time);
     const Pin* pin = type.isBlock() ? type.block->findPin(member) : nullptr;
     if (pin == nullptr) {
         diagnostics_.error(reference.pos, "ATP0406",
@@ -129,10 +163,37 @@ Type SymbolTable::resolve(const Reference& reference) {
                                member + "'");
         return {};
     }
-    Type result;
-    result.kind = Type::Kind::Elementary;
-    result.elementary = pin->type;
-    return result;
+    return elementaryType(pin->type);
+}
+
+void SymbolTable::beginNetwork(const FbdNetwork& network) {
+    comingWires_.clear();
+    for (const FbdStatement& statement : network.statements) {
+        if (const auto* wire = std::get_if<FbdWire>(&statement.node)) {
+            comingWires_.emplace(toUpper(wire->name), statement.pos.line);
+        }
+    }
+}
+
+void SymbolTable::addWire(const std::string& name, SourcePos pos, const Type& type) {
+    const auto [existing, isNew] = symbols_.emplace(toUpper(name), Symbol{name, pos, type, true});
+    if (!isNew) {
+        diagnostics_.error(pos, "ATP0301",
+                           "wire name '" + name + "' is already used on line " +
+                               std::to_string(existing->second.pos.line));
+    }
+}
+
+void SymbolTable::endNetwork() {
+    comingWires_.clear();
+    for (auto symbol = symbols_.begin(); symbol != symbols_.end();) {
+        symbol = symbol->second.isWire ? symbols_.erase(symbol) : std::next(symbol);
+    }
+}
+
+bool SymbolTable::isWire(const std::string& name) const {
+    const auto found = symbols_.find(toUpper(name));
+    return found != symbols_.end() && found->second.isWire;
 }
 
 }  // namespace atropos

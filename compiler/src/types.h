@@ -1,6 +1,7 @@
 // Elementary data types (spec/type-system.md section 2).
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -25,8 +26,15 @@ std::string_view nameOf(ElementaryType type);
 // conversions the language makes by itself (spec/type-system.md section 4).
 bool convertsTo(ElementaryType from, ElementaryType to);
 
-// True if some type can hold every value of both exactly.
-bool haveCommonType(ElementaryType a, ElementaryType b);
+// The smallest type that can hold every value of both exactly, if there is one.
+std::optional<ElementaryType> commonType(ElementaryType a, ElementaryType b);
+
+bool isInteger(ElementaryType type);
+bool isReal(ElementaryType type);
+bool isNumber(ElementaryType type);  // Integer or real.
+
+// True for 24, false for 24.0 and 2e3.
+bool isWholeNumber(const std::string& text);
 
 // The reason a literal cannot be used as the given type. The ID is empty if it can.
 struct LiteralProblem {

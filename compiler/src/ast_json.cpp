@@ -183,7 +183,299 @@ public:
         json_.close('}');
     }
 
+
+    // ----- Bodies
+
+    void operator()(const LadderBody& body) {
+        beginBody("LADDER", body.name, body.pos);
+        rungs(body.rungs);
+        json_.close('}');
+    }
+    void operator()(const StBody& body) {
+        beginBody("ST", body.name, body.pos);
+        statements("statements", body.statements);
+        json_.close('}');
+    }
+    void operator()(const FbdBody& body) {
+        beginBody("FBD", body.name, body.pos);
+        networks(body.networks);
+        json_.close('}');
+    }
+    void operator()(const SfcBody& body) {
+        beginBody("SFC", body.name, body.pos);
+        if (body.reset) condition("reset_when", *body.reset);
+        if (body.clear) condition("clear_when", *body.clear);
+        list("steps", body.steps);
+        list("transitions", body.transitions);
+        list("actions", body.actions);
+        json_.close('}');
+    }
+
+    // ----- Structured Text
+
+    void operator()(const StExpression& expression) { std::visit(*this, expression.node); }
+    void operator()(const Value& value) { std::visit(*this, value); }
+    void operator()(const StNegation& node) {
+        json_.open('{');
+        json_.field("kind", node.kind == StNegation::Kind::Not ? "not" : "minus");
+        child("operand", node.operand);
+        json_.close('}');
+    }
+    void operator()(const StOperation& node) {
+        json_.open('{');
+        json_.field("kind", "operation");
+        child("first", node.first);
+        json_.key("steps");
+        json_.open('[');
+        for (const StOperationStep& step : node.steps) {
+            begin("step", step.pos);
+            json_.field("operator", step.op);
+            child("operand", step.operand);
+            json_.close('}');
+        }
+        json_.close(']');
+        json_.close('}');
+    }
+    void operator()(const StFunctionCall& node) {
+        json_.open('{');
+        json_.field("kind", "function");
+        json_.field("name", node.name);
+        json_.key("inputs");
+        json_.open('[');
+        for (const StExpressionPtr& argument : node.arguments) (*this)(*argument);
+        json_.close(']');
+        json_.close('}');
+    }
+    void operator()(const StAssignment& node) {
+        json_.field("kind", "assignment");
+        json_.key("target");
+        (*this)(node.target);
+        child("value", node.value);
+    }
+    void operator()(const StBlockCall& node) {
+        json_.field("kind", "function_block");
+        json_.field("instance", node.instance);
+        json_.key("inputs");
+        json_.open('[');
+        for (const StParameter& parameter : node.parameters) {
+            json_.open('{');
+            json_.field("name", parameter.name);
+            child("value", parameter.value);
+            json_.close('}');
+        }
+        json_.close(']');
+    }
+    void operator()(const StIf& node) {
+        json_.field("kind", "if");
+        json_.key("branches");
+        json_.open('[');
+        for (const StIf::Branch& branch : node.branches) {
+            json_.open('{');
+            child("condition", branch.condition);
+            statements("statements", branch.statements);
+            json_.close('}');
+        }
+        json_.close(']');
+        statements("else", node.otherwise);
+    }
+    void operator()(const StCase& node) {
+        json_.field("kind", "case");
+        child("selector", node.selector);
+        json_.key("branches");
+        json_.open('[');
+        for (const StCase::Branch& branch : node.branches) {
+            json_.open('{');
+            json_.key("labels");
+            json_.open('[');
+            for (const StCase::Label& label : branch.labels) {
+                json_.open('{');
+                json_.field("low", label.low.text);
+                json_.field("high", label.high.text);
+                json_.close('}');
+            }
+            json_.close(']');
+            statements("statements", branch.statements);
+            json_.close('}');
+        }
+        json_.close(']');
+        statements("else", node.otherwise);
+    }
+    void operator()(const StFor& node) {
+        json_.field("kind", "for");
+        json_.key("variable");
+        (*this)(node.variable);
+        child("from", node.from);
+        child("to", node.to);
+        child("by", node.by);
+        statements("statements", node.statements);
+    }
+    void operator()(const StWhile& node) {
+        json_.field("kind", "while");
+        child("condition", node.condition);
+        statements("statements", node.statements);
+    }
+    void operator()(const StRepeat& node) {
+        json_.field("kind", "repeat");
+        statements("statements", node.statements);
+        child("until", node.until);
+    }
+    void operator()(const StExit&) { json_.field("kind", "exit"); }
+    void operator()(const StContinue&) { json_.field("kind", "continue"); }
+
+    // ----- Function Block Diagram
+
+    void operator()(const FbdInput& input) {
+        json_.open('{');
+        json_.key("inverted");
+        json_.raw(input.inverted ? "true" : "false");
+        json_.key("value");
+        std::visit(*this, input.value);
+        json_.close('}');
+    }
+    void operator()(const FbdFunction& node) {
+        begin("function", node.pos);
+        json_.field("name", node.name);
+        json_.key("inputs");
+        json_.open('[');
+        for (const FbdInput& input : node.inputs) (*this)(input);
+        json_.close(']');
+        json_.close('}');
+    }
+    void operator()(const FbdWire& node) {
+        json_.field("kind", "wire");
+        json_.field("name", node.name);
+        json_.key("source");
+        (*this)(node.function);
+    }
+    void operator()(const FbdBlock& node) {
+        json_.field("kind", "function_block");
+        json_.field("instance", node.instance);
+        json_.field("type", node.type);
+        json_.key("inputs");
+        json_.open('[');
+        for (const FbdPin& pin : node.pins) {
+            json_.open('{');
+            json_.field("name", pin.name);
+            json_.key("input");
+            (*this)(pin.input);
+            json_.close('}');
+        }
+        json_.close(']');
+    }
+    void operator()(const FbdOutput& node) {
+        json_.field("kind", "output");
+        json_.key("source");
+        std::visit(*this, node.source);
+        json_.key("targets");
+        json_.open('[');
+        for (const Reference& target : node.targets) (*this)(target);
+        json_.close(']');
+    }
+    void operator()(const FbdNetwork& network) {
+        begin("network", network.pos);
+        json_.field("name", network.name);
+        json_.key("statements");
+        json_.open('[');
+        for (const FbdStatement& statement : network.statements) {
+            json_.open('{');
+            json_.position(statement.pos);
+            std::visit(*this, statement.node);
+            json_.close('}');
+        }
+        json_.close(']');
+        json_.close('}');
+    }
+
+    // ----- Sequential Function Chart
+
+    void operator()(const SfcRun& run) {
+        begin("run", run.action.pos);
+        json_.field("action", run.action.name);
+        json_.field("when", run.when == SfcRun::When::Entry  ? "entry"
+                            : run.when == SfcRun::When::Exit ? "exit"
+                                                             : "while_active");
+        json_.close('}');
+    }
+    void operator()(const SfcStep& step) {
+        begin("step", step.pos);
+        json_.field("name", step.name);
+        json_.key("initial");
+        json_.raw(step.initial ? "true" : "false");
+        json_.key("items");
+        json_.open('[');
+        for (const auto& item : step.items) std::visit(*this, item);
+        json_.close(']');
+        json_.close('}');
+    }
+    void operator()(const SfcTransition& transition) {
+        begin("transition", transition.pos);
+        json_.field("name", transition.name);
+        list("from", transition.from);
+        list("to", transition.to);
+        condition("when", *transition.condition);
+        json_.close('}');
+    }
+    void operator()(const SfcAction& action) {
+        begin("action", action.pos);
+        json_.field("name", action.name);
+        if (const auto* st = std::get_if<StBody>(&action.logic)) {
+            json_.field("language", "ST");
+            statements("statements", st->statements);
+        } else if (const auto* ladder = std::get_if<LadderBody>(&action.logic)) {
+            json_.field("language", "LADDER");
+            rungs(ladder->rungs);
+        } else {
+            json_.field("language", "FBD");
+            networks(std::get<FbdBody>(action.logic).networks);
+        }
+        json_.close('}');
+    }
+
 private:
+    void beginBody(const std::string& language, const std::string& name, SourcePos pos) {
+        json_.open('{');
+        json_.field("language", language);
+        json_.field("name", name);
+        json_.position(pos);
+    }
+    template <typename Item>
+    void list(const std::string& name, const std::vector<Item>& items) {
+        json_.key(name);
+        json_.open('[');
+        for (const Item& item : items) (*this)(item);
+        json_.close(']');
+    }
+    void condition(const std::string& name, const Expression& expression) {
+        json_.key(name);
+        std::visit(*this, expression.node);
+    }
+    // Leaves the key out if there is nothing there, such as a FOR without BY.
+    void child(const std::string& name, const StExpressionPtr& expression) {
+        if (!expression) return;
+        json_.key(name);
+        (*this)(*expression);
+    }
+    void statements(const std::string& name, const StStatements& items) {
+        json_.key(name);
+        json_.open('[');
+        for (const auto& statement : items) {
+            json_.open('{');
+            json_.position(statement->pos);
+            std::visit(*this, statement->node);
+            json_.close('}');
+        }
+        json_.close(']');
+    }
+    void rungs(const std::vector<Rung>& items) {
+        json_.key("rungs");
+        json_.open('[');
+        for (const Rung& rung : items) {
+            if (rung.condition) (*this)(rung);
+        }
+        json_.close(']');
+    }
+    void networks(const std::vector<FbdNetwork>& items) { list("networks", items); }
+
     void begin(const std::string& kind, SourcePos pos) {
         json_.open('{');
         json_.field("kind", kind);
@@ -211,19 +503,7 @@ std::string toJson(const SourceFile& file) {
         json.close(']');
         json.key("bodies");
         json.open('[');
-        for (const LadderBody& body : program.bodies) {
-            json.open('{');
-            json.field("language", "LADDER");
-            json.field("name", body.name);
-            json.position(body.pos);
-            json.key("rungs");
-            json.open('[');
-            for (const Rung& rung : body.rungs) {
-                if (rung.condition) tree(rung);
-            }
-            json.close(']');
-            json.close('}');
-        }
+        for (const Body& body : program.bodies) std::visit(tree, body);
         json.close(']');
         json.close('}');
     }

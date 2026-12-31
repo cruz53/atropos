@@ -1,6 +1,6 @@
 # 0017: SFC text and scan behavior
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-30
 **Specified in:** `spec/sequential-function-chart.md`
 
@@ -15,6 +15,9 @@ faults on machines.
 Keep the IEC concepts and write outputs and conditions the way Atropos ladder does.
 Define the scan as six fixed steps. The first TRUE transition in source order wins, each
 step lasts at least one scan, and actions do not get an extra scan when their step ends.
+
+`RESET WHEN` returns a chart to its initial step and leaves variables set with `(S)`
+alone. `CLEAR WHEN` does the same and also turns those variables off.
 
 ## Consequences
 

@@ -20,7 +20,8 @@
 
 #include "ast_json.h"
 #include "frontend.h"
-#include "ladder_picture.h"
+#include "picture.h"
+#include "settings.h"
 
 namespace {
 
@@ -98,6 +99,10 @@ std::string inRung(const std::string& text) {
            "LADDER L RUNG R1 " + text + " END_LADDER END_PROGRAM";
 }
 
+const Rung& firstRung(const SourceFile& file) {
+    return std::get<LadderBody>(file.programs.at(0).bodies.at(0)).rungs.at(0);
+}
+
 std::string tree(const Expression& expression) {
     if (const auto* chain = std::get_if<Chain>(&expression.node)) {
         std::string soFar = tree(*chain->first);
@@ -123,7 +128,7 @@ void testTree(const std::string& condition, const std::string& expected) {
         expectEqual(condition, format("source", diagnostics.sorted().front()), expected);
         return;
     }
-    expectEqual(condition, tree(*file.programs.at(0).bodies.at(0).rungs.at(0).condition),
+    expectEqual(condition, tree(*firstRung(file).condition),
                 expected);
 }
 
@@ -153,7 +158,7 @@ void testTime(const std::string& literal, const std::string& expected) {
         return;
     }
     const auto& call = std::get<FunctionBlockCall>(
-        file.programs.at(0).bodies.at(0).rungs.at(0).targets.at(0));
+        firstRung(file).targets.at(0));
     expectEqual(literal,
                 std::to_string(std::get<TimeLiteral>(call.parameters.at(0).value).nanoseconds),
                 expected);
@@ -273,7 +278,7 @@ bool touches(const Shape& a, const Shape& b) {
 }
 
 // Does the drawing carry power from the left rail to the coil?
-bool conducts(const RungPicture& rung, const Inputs& inputs, bool& isSound) {
+bool conducts(const PictureItem& rung, const Inputs& inputs, bool& isSound) {
     std::vector<Shape> lines;
     Shape coil;
     int leftRail = 1 << 30;
@@ -328,8 +333,8 @@ int measure(const std::string& content) { return static_cast<int>(content.size()
 void testCircuit(const std::string& condition) {
     Diagnostics diagnostics;
     const SourceFile file = analyze(inRung(condition + " -> X;"), diagnostics);
-    const Rung& rung = file.programs.at(0).bodies.at(0).rungs.at(0);
-    const RungPicture picture = drawLadder(file, measure, 0).rungs.at(0);
+    const Rung& rung = firstRung(file);
+    const PictureItem picture = drawPicture(file, measure, 0).items.at(0);
     std::string result = "matches the logic";
     for (int bits = 0; bits < 16; ++bits) {
         const Inputs inputs = {
@@ -372,10 +377,272 @@ void testPictures() {
     Diagnostics diagnostics;
     const SourceFile file = analyze(
         "PROGRAM P LADDER L RUNG R1 A & -> X; RUNG R2 A -> X; END_LADDER END_PROGRAM", diagnostics);
-    const LadderPicture picture = drawLadder(file, measure, 0);
-    expectEqual("damaged rung is kept", std::to_string(picture.rungs.size()), "2");
-    expectEqual("damaged rung is marked", picture.rungs.at(0).damaged ? "yes" : "no", "yes");
-    expectEqual("next rung is drawn", picture.rungs.at(1).damaged ? "no" : "yes", "yes");
+    const Picture picture = drawPicture(file, measure, 0);
+    expectEqual("damaged rung is kept", std::to_string(picture.items.size()), "2");
+    expectEqual("damaged rung is marked", picture.items.at(0).damaged ? "yes" : "no", "yes");
+    expectEqual("next rung is drawn", picture.items.at(1).damaged ? "no" : "yes", "yes");
+}
+
+// ---------------------------------------------------------------------------
+// FBD picture tests
+//
+// Random networks are drawn, and the lines are then read the way a person would: lines
+// that touch are connected, and lines that cross without a dot are not. Every input
+// must turn out to be connected to the output that the source says, and to no other.
+
+struct NetworkBox {
+    std::string name;
+    std::vector<int> sources;  // Box number for each input, or -1 for a variable.
+};
+
+std::vector<NetworkBox> randomNetwork(std::mt19937& random) {
+    std::vector<NetworkBox> boxes(2 + random() % 9);
+    for (std::size_t i = 0; i < boxes.size(); ++i) {
+        boxes[i].name = "W" + std::to_string(i);
+        const unsigned inputs = 2 + random() % 3;
+        for (unsigned k = 0; k < inputs; ++k) {
+            const bool isWire = i > 0 && random() % 3 != 0;
+            boxes[i].sources.push_back(isWire ? static_cast<int>(random() % i) : -1);
+        }
+    }
+    return boxes;
+}
+
+std::string networkSource(const std::vector<NetworkBox>& boxes) {
+    std::string source =
+        "PROGRAM P VAR A : BOOL; END_VAR FBD F NETWORK N ";
+    for (const NetworkBox& box : boxes) {
+        source += "WIRE " + box.name + " := AND(";
+        for (std::size_t i = 0; i < box.sources.size(); ++i) {
+            source += i > 0 ? ", " : "";
+            source += box.sources[i] < 0 ? "A" : "W" + std::to_string(box.sources[i]);
+        }
+        source += "); ";
+    }
+    return source + "END_FBD END_PROGRAM";
+}
+
+bool isHorizontal(const Shape& shape) { return shape.y == shape.y2; }
+
+// Do two lines look connected? Lines that only cross do not.
+bool joins(const Shape& a, const Shape& b) {
+    if (!touches(a, b)) return false;
+    const bool aIsPoint = a.x == a.x2 && a.y == a.y2;
+    const bool bIsPoint = b.x == b.x2 && b.y == b.y2;
+    if (aIsPoint || bIsPoint || isHorizontal(a) == isHorizontal(b)) return true;
+    const Shape& across = isHorizontal(a) ? a : b;
+    const Shape& down = isHorizontal(a) ? b : a;
+    const bool isCrossing =
+        down.x > std::min(across.x, across.x2) && down.x < std::max(across.x, across.x2) &&
+        across.y > std::min(down.y, down.y2) && across.y < std::max(down.y, down.y2);
+    return !isCrossing;
+}
+
+Shape point(int x, int y) {
+    Shape shape;
+    shape.x = shape.x2 = x;
+    shape.y = shape.y2 = y;
+    return shape;
+}
+
+std::string readNetwork(const std::vector<NetworkBox>& boxes, const Picture& picture) {
+    const PictureItem& item = picture.items.at(0);
+    std::vector<Shape> lines;
+    std::vector<Shape> outlines;
+    for (const Shape& shape : item.shapes) {
+        if (shape.kind == Shape::Kind::Wire && shape.signal >= 0) lines.push_back(shape);
+        if (shape.kind == Shape::Kind::Box) outlines.push_back(shape);
+    }
+    for (const Shape& wire : lines) {
+        if (wire.x != wire.x2 && wire.y != wire.y2) return "a wire is slanted";
+        for (const Shape& box : outlines) {
+            if (std::min(wire.x, wire.x2) < box.x2 && std::max(wire.x, wire.x2) > box.x &&
+                std::min(wire.y, wire.y2) < box.y2 && std::max(wire.y, wire.y2) > box.y) {
+                return "a wire runs through a box";
+            }
+        }
+    }
+
+    // Where the pins are, from the outlines, which are in source order.
+    const auto pinY = [&](std::size_t box, std::size_t pin) {
+        return outlines[box].y + 18 + 9 + static_cast<int>(pin) * 18;
+    };
+    for (std::size_t box = 0; box < boxes.size(); ++box) {
+        // Everything that can be reached from the output of this box.
+        std::vector<Shape> reached = {point(outlines[box].x2 + 14, pinY(box, 0))};
+        std::vector<bool> isUsed(lines.size());
+        for (std::size_t next = 0; next < reached.size(); ++next) {
+            for (std::size_t i = 0; i < lines.size(); ++i) {
+                if (isUsed[i] || !joins(reached[next], lines[i])) continue;
+                isUsed[i] = true;
+                reached.push_back(lines[i]);
+            }
+        }
+        for (std::size_t other = 0; other < boxes.size(); ++other) {
+            for (std::size_t pin = 0; pin < boxes[other].sources.size(); ++pin) {
+                const Shape end = point(outlines[other].x - 14, pinY(other, pin));
+                const bool isConnected =
+                    std::any_of(reached.begin(), reached.end(),
+                                [&](const Shape& shape) { return joins(shape, end); });
+                const bool isExpected = boxes[other].sources[pin] == static_cast<int>(box);
+                if (isConnected != isExpected) {
+                    return boxes[box].name + (isExpected ? " does not reach " : " reaches ") +
+                           boxes[other].name + " input " + std::to_string(pin);
+                }
+            }
+        }
+    }
+    return "matches the source";
+}
+
+void testNetworkPictures() {
+    std::mt19937 random(2);
+    for (int i = 0; i < 300; ++i) {
+        const std::vector<NetworkBox> boxes = randomNetwork(random);
+        const std::string source = networkSource(boxes);
+        Diagnostics diagnostics;
+        const SourceFile file = analyze(source, diagnostics);
+        expectEqual("no errors in the network", std::to_string(diagnostics.errorCount()), "0");
+        expectEqual("network: " + source, readNetwork(boxes, drawPicture(file, measure, 0)),
+                    "matches the source");
+    }
+
+    // A moved box goes where it was put, and the layout file keeps it there.
+    const std::vector<NetworkBox> boxes = {{"W0", {-1, -1}}, {"W1", {0, -1}}, {"W2", {0, 1}}};
+    Diagnostics diagnostics;
+    const SourceFile file = analyze(networkSource(boxes), diagnostics);
+    Layout layout;
+    layout.set("P.F.N.W1", {400, 200});
+    const Layout reread = Layout::parse(layout.toText());
+    const Picture picture = drawPicture(file, measure, 0, reread);
+    const Spot& spot = picture.spots.at(1);
+    expectEqual("key of a box", spot.boxKey, "P.F.N.W1");
+    expectEqual("moved box", std::to_string(spot.x - spot.originX) + ", " +
+                                 std::to_string(spot.y - spot.originY), "400, 200");
+    expectEqual("wires follow a moved box", readNetwork(boxes, picture), "matches the source");
+    expectEqual("damaged layout is ignored",
+                Layout::parse("nonsense\nP.F.N.W1 x 5\n# note\n\xFF").isEmpty() ? "yes" : "no",
+                "yes");
+
+    Layout repeated;
+    repeated.set("P.F.N.Out#2", {30, 40});
+    const Layout repeatedAgain = Layout::parse(repeated.toText());
+    const BoxPosition* second = repeatedAgain.find("P.F.N.Out#2");
+    expectEqual("repeated name in a layout", second ? std::to_string(second->x) : "lost", "30");
+
+    // Wherever boxes are put, drawing must not fail.
+    for (int i = 0; i < 200; ++i) {
+        const std::vector<NetworkBox> some = randomNetwork(random);
+        Layout moved;
+        for (const NetworkBox& box : some) {
+            if (random() % 2) {
+                moved.set("P.F.N." + box.name, {static_cast<int>(random() % 900) - 100,
+                                                static_cast<int>(random() % 900) - 100});
+            }
+        }
+        Diagnostics ignored;
+        drawPicture(analyze(networkSource(some), ignored), measure, 0, moved);
+    }
+    ++passed;
+}
+
+// ---------------------------------------------------------------------------
+// SFC picture tests: every step and transition is drawn once, and no two overlap.
+
+std::string readChart(const Picture& picture, std::size_t expected) {
+    if (picture.spots.size() != expected) {
+        return std::to_string(picture.spots.size()) + " parts instead of " +
+               std::to_string(expected);
+    }
+    std::vector<int> lines;
+    for (const Spot& spot : picture.spots) lines.push_back(spot.pos.line);
+    std::sort(lines.begin(), lines.end());
+    if (std::adjacent_find(lines.begin(), lines.end()) != lines.end()) return "drawn twice";
+    for (std::size_t i = 0; i < picture.spots.size(); ++i) {
+        const Spot& a = picture.spots[i];
+        if (a.x < 0 || a.x + a.width > picture.width || a.y + a.height > picture.height) {
+            return "outside the picture";
+        }
+        for (std::size_t j = i + 1; j < picture.spots.size(); ++j) {
+            const Spot& b = picture.spots[j];
+            if (a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height &&
+                b.y < a.y + a.height) {
+                return "parts from lines " + std::to_string(a.pos.line) + " and " +
+                       std::to_string(b.pos.line) + " overlap";
+            }
+        }
+    }
+    return "complete";
+}
+
+void testChartPictures() {
+    std::mt19937 random(3);
+    for (int i = 0; i < 300; ++i) {
+        // Not always a sound chart, but it must still be drawn in full.
+        const unsigned steps = 1 + random() % 9;
+        std::string source = "PROGRAM P VAR A, B : BOOL; END_VAR SFC C\n";
+        for (unsigned step = 0; step < steps; ++step) {
+            source += "STEP S" + std::to_string(step) + (step == 0 ? " INITIAL" : "");
+            for (unsigned k = random() % 4; k > 0; --k) source += " -> B;";
+            source += " END_STEP\n";
+        }
+        const unsigned transitions = random() % 14;
+        for (unsigned t = 0; t < transitions; ++t) {
+            const auto list = [&] {
+                const unsigned first = random() % steps;
+                if (steps < 2 || random() % 4 != 0) return "S" + std::to_string(first);
+                return "(S" + std::to_string(first) + ", S" +
+                       std::to_string((first + 1) % steps) + ")";
+            };
+            source += "TRANSITION T" + std::to_string(t) + " FROM " + list() + " TO " + list() +
+                      " WHEN A & (B | !A);\n";
+        }
+        Diagnostics diagnostics;
+        const SourceFile file = analyze(source + "END_SFC END_PROGRAM", diagnostics);
+        const Picture picture = drawPicture(file, measure, 0);
+        // A join is drawn only below the paths that it joins, so some may be left out.
+        std::size_t joinCount = 0;
+        for (const SfcTransition& transition :
+             std::get<SfcBody>(file.programs.at(0).bodies.at(0)).transitions) {
+            joinCount += transition.from.size() > 1;
+        }
+        std::string result = "wrong number of parts";
+        for (std::size_t missing = 0; missing <= joinCount; ++missing) {
+            if (picture.spots.size() == steps + transitions - missing) {
+                result = readChart(picture, picture.spots.size());
+            }
+        }
+        expectEqual("chart: " + source, result, "complete");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Project settings
+
+void testSettings() {
+    const auto overflow = [](const std::string& text) {
+        Diagnostics diagnostics;
+        const ProjectSettings settings = parseSettings(text, diagnostics);
+        return diagnostics.hasErrors() ? diagnostics.sorted().front().id
+                                       : std::string(nameOf(settings.integerOverflow));
+    };
+    expectEqual("no settings", overflow(""), "wrap");
+    expectEqual("setting", overflow("# Note\r\n[execution]\r\ninteger_overflow = HOLD # why\r\n"),
+                "hold");
+    expectEqual("wrong value", overflow("[execution]\ninteger_overflow = explode"), "ATP0602");
+    expectEqual("wrong name", overflow("[execution]\ninteger_overflo = hold"), "ATP0603");
+    expectEqual("wrong section", overflow("integer_overflow = hold"), "ATP0603");
+    expectEqual("nonsense", overflow("hello"), "ATP0601");
+
+    const auto change = [](const std::string& text) {
+        return withSetting(text, "execution", "integer_overflow", "fault");
+    };
+    expectEqual("new file", change(""), "[execution]\ninteger_overflow = fault\n");
+    expectEqual("changed setting", change("# Keep\n[execution]\ninteger_overflow = wrap  # why\n"),
+                "# Keep\n[execution]\ninteger_overflow = fault  # why\n");
+    expectEqual("added setting", change("[execution]\n[other]\nx = 1\n"),
+                "[execution]\ninteger_overflow = fault\n[other]\nx = 1\n");
+    expectEqual("round trip", overflow(change("")), "fault");
 }
 
 }  // namespace
@@ -391,6 +658,9 @@ int main(int argc, char** argv) {
     testMessages();
     testDamagedInput();
     testPictures();
+    testNetworkPictures();
+    testChartPictures();
+    testSettings();
     std::cout << passed << " passed, " << failures << " failed\n";
     return failures == 0 ? 0 : 1;
 }

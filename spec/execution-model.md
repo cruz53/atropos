@@ -970,7 +970,7 @@ Potential runtime faults include:
 * Division by zero
 * Invalid array index
 * Invalid reference access
-* Arithmetic overflow where trapping is required
+* Integer overflow, where the project asks for it (`project-settings.md` §3)
 * Invalid type conversion
 * Task watchdog expiration
 * Task overrun

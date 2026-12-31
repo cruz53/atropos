@@ -35,4 +35,9 @@ const StandardFunctionBlock* findStandardFunctionBlock(std::string_view type);
 bool isComparisonName(std::string_view name);  // GT, GE, EQ, LE, LT, NE
 bool isActionName(std::string_view name);      // MOVE
 
+// Words that no language allows as a name: IF, AND, TO, END_IF, and so on.
+bool isReservedWord(std::string_view name);
+// Only the words that close something. END_SWITCH and the like are ordinary names.
+bool isClosingWord(std::string_view name);
+
 }  // namespace atropos

@@ -11,7 +11,7 @@ inline wxColour text() { return wxColour(0xD6, 0xD6, 0xD6); }        // Also wir
 inline wxColour dimText() { return wxColour(0x8C, 0x8C, 0x8C); }
 inline wxColour box() { return wxColour(0x2A, 0x2D, 0x31); }         // Inside a function block.
 inline wxColour currentLine() { return wxColour(0x29, 0x2B, 0x2F); }
-inline wxColour selectedRung() { return wxColour(0x25, 0x35, 0x47); }
+inline wxColour selection() { return wxColour(0x25, 0x35, 0x47); }     // In the drawing.
 inline wxColour selectedText() { return wxColour(0x2F, 0x4F, 0x73); }
 
 inline wxColour keyword() { return wxColour(0x6C, 0xB2, 0xF5); }     // Also headings.

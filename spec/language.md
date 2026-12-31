@@ -52,7 +52,8 @@ and maintained without a graphical development environment.
 Atropos source encodes program topology and semantics. Atropos source shall
 not encode graphical layout. Grid positions, wire coordinates, element
 placement, and other presentation metadata are not part of the language and
-shall not appear in canonical source.
+shall not appear in canonical source. A tool may keep them in a separate file
+that has no effect on the program (§12).
 
 ### 2.2 Industrial Control Is the Primary Domain
 
@@ -253,16 +254,18 @@ written.
 **Reserved words** are the same in every control language, so that a variable declared
 once can be used in all of them:
 
-* Program structure: `PROGRAM`, `VAR`, `LADDER`, `RUNG`, and every word that begins
-  with `END_`
+* Program structure: `PROGRAM`, `VAR`, `LADDER`, `RUNG`, and the closing words
+  `END_PROGRAM`, `END_VAR`, `END_LADDER`, `END_ST`, `END_FBD`, `END_SFC`, `END_IF`,
+  `END_CASE`, `END_FOR`, `END_WHILE`, `END_REPEAT`, `END_STEP`, and `END_ACTION`
 * Structured Text control words and operators: `IF`, `THEN`, `ELSIF`, `ELSE`, `CASE`,
   `OF`, `FOR`, `TO`, `BY`, `DO`, `WHILE`, `REPEAT`, `UNTIL`, `EXIT`, `CONTINUE`,
-  `AND`, `OR`, `XOR`, `NOT`, `MOD`
+  `RETURN`, `AND`, `OR`, `XOR`, `NOT`, `MOD`
 * `TRUE`, `FALSE`, and the names of types, standard function blocks, and standard
   elements
 
 Other words have a special meaning only where the grammar expects them, and remain
-usable as names. These include `STEP`, `NETWORK`, `WIRE`, `RESET`, `S`, and `R`.
+usable as names. These include `STEP`, `NETWORK`, `WIRE`, `RESET`, `S`, and `R`, and
+the names of standard functions such as `LIMIT` and `MAX`.
 
 **Comments** are `// to the end of the line` or `(* enclosed *)`. Enclosed
 comments may span lines and do not nest. A comment has no effect on the program.
@@ -648,9 +651,12 @@ where useful, compiler-provided semantic information.
 
 The graphical rendering of a control language body shall be a deterministic
 function of the parsed canonical source. Two renderings of the same source by
-conforming viewers shall present the same structure. A viewer shall not read,
-write, or require layout metadata, because no such metadata exists in
-canonical source (§2.1).
+conforming viewers shall present the same structure.
+
+A viewer may let the user move the boxes of a Function Block Diagram. Their
+positions shall be kept in a separate, optional file
+(`function-block-diagram.md` §5.1), and shall change only where things are
+drawn. A viewer shall not require that file, and the compiler shall not read it.
 
 The initial graphical language targets are:
 

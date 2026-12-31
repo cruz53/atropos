@@ -1,17 +1,14 @@
-// The main window: text on the left, ladder on the right, problems and log below.
+// The main window: a tab for each open file, with the problems and the log below.
 #pragma once
 
+#include <wx/wx.h>  // First: the others depend on it.
+#include <wx/aui/auibook.h>
 #include <wx/listctrl.h>
 #include <wx/notebook.h>
-#include <wx/wx.h>
 
-#include <ctime>
 #include <string>
-#include <vector>
 
-#include "diagnostic.h"
-#include "ladder_canvas.h"
-#include "source_editor.h"
+#include "document.h"
 
 class MainFrame : public wxFrame {
 public:
@@ -23,36 +20,30 @@ private:
     void buildMenus();
     void buildLayout();
 
-    // Files
-    void newFile();
-    void chooseFile();
-    bool save();
-    bool saveAs();
-    bool confirmDiscard();  // False if the user wants to keep editing.
-    bool readFile(const wxString& path, std::string& text);
-    void loadIntoEditor(const wxString& path, const std::string& text);
-    void checkForOutsideChange();
-    void updateTitle();
+    // Tabs
+    Document* current() const;  // Null only until the last tab closed is replaced.
+    Document* documentAt(std::size_t index) const;
+    Document* addDocument();
+    void newFile(const std::string& text);
+    void chooseFiles();
+    void saveAll();
+    bool closeAll();  // False if the user wants to keep something open.
+    void closeTab();
+    void afterClosingTab();
+    void showDocument();  // Brings the window up to date with the current tab.
+    void showCaret();
+    void updateTitle(Document& document);
 
     // Compiler
-    void refresh();   // Runs shortly after each edit; updates the picture and problems.
-    void compile();   // Runs on request; also writes to the log.
-    void analyzeSource();
+    void compile();
     void showProblems();
     void log(const wxString& line);
-    wxString displayName() const;
 
-    SourceEditor* editor_ = nullptr;
-    LadderCanvas* canvas_ = nullptr;
+    void editSettings();
+
+    wxAuiNotebook* tabs_ = nullptr;
     wxNotebook* output_ = nullptr;
     wxListCtrl* problems_ = nullptr;
     wxTextCtrl* log_ = nullptr;
-
-    wxTimer refreshTimer_;
-    wxString path_;               // Empty until the file has been saved.
-    std::time_t fileTime_ = 0;    // When the file on disk last changed, as far as we know.
-    bool hasByteOrderMark_ = false;
-    std::vector<atropos::Diagnostic> diagnostics_;
-    int errors_ = 0;
-    int warnings_ = 0;
+    int textSize_ = 10;
 };

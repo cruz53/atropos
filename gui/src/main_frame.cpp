@@ -1,44 +1,33 @@
 #include "main_frame.h"
 
+#include <wx/config.h>
 #include <wx/dnd.h>
-#include <wx/ffile.h>
 #include <wx/filedlg.h>
-#include <wx/filefn.h>
 #include <wx/filename.h>
 #include <wx/splitter.h>
 #include <wx/stopwatch.h>
 
-#include <utility>
-
-#include "frontend.h"
+#include "examples.h"
+#include "files.h"
+#include "settings.h"
+#include "settings_dialog.h"
 #include "theme.h"
 
 namespace {
 
-constexpr int kRefreshDelay = 200;  // Milliseconds after the last keystroke.
-const char* const kFileTypes = "Atropos source (*.atp)|*.atp|All files|*";
+const char* const kTextSizeKey = "TextSize";
 
-const char* const kNewFile = R"(PROGRAM Main
-
-VAR
-    StartPB, StopPB, MotorRun, Motor : BOOL;
-    StartDelay : TON;
-END_VAR
-
-LADDER MotorControl
-
-    RUNG MotorSeal
-        (StartPB | MotorRun) & !StopPB -> MotorRun;
-
-    RUNG DelayedStart
-        MotorRun & StartDelay:TON(PT := T#3s) -> Motor;
-
-END_LADDER
-
-END_PROGRAM
-)";
-
-enum { idCompile = wxID_HIGHEST + 1, idZoomIn, idZoomOut, idZoomReset };
+enum {
+    idCompile = wxID_HIGHEST + 1,
+    idSaveAll,
+    idNextTab,
+    idPreviousTab,
+    idZoomIn,
+    idZoomOut,
+    idZoomReset,
+    idResetLayout,
+    idNewExample,  // Followed by one more for each example. Keep it last.
+};
 
 wxString count(int number, const wxString& noun) {
     return wxString::Format("%d %s%s", number, noun, number == 1 ? "" : "s");
@@ -48,8 +37,7 @@ class DropTarget : public wxFileDropTarget {
 public:
     explicit DropTarget(MainFrame* frame) : frame_(frame) {}
     bool OnDropFiles(wxCoord, wxCoord, const wxArrayString& files) override {
-        if (files.size() != 1) return false;
-        frame_->openFile(files[0]);
+        for (const wxString& file : files) frame_->openFile(file);
         return true;
     }
 
@@ -57,26 +45,43 @@ private:
     MainFrame* frame_;
 };
 
+// Where the settings for a file are kept: the project file that already applies to it,
+// or a new one in its own folder. Empty for a file that has not been saved.
+wxString projectFileFor(const wxString& path) {
+    if (path.empty()) return "";
+    const std::string found = atropos::findProjectFile(path.utf8_string());
+    if (!found.empty()) return wxString::FromUTF8(found.c_str());
+    const std::string name(atropos::kProjectFileName);
+    return wxFileName(wxFileName(path).GetPath(), wxString::FromUTF8(name.c_str())).GetFullPath();
+}
+
 }  // namespace
 
 MainFrame::MainFrame() : wxFrame(nullptr, wxID_ANY, "Atropos") {
-    buildMenus();
-    buildLayout();
+    textSize_ = static_cast<int>(wxConfig::Get()->ReadLong(kTextSizeKey, 10));
+    if (textSize_ < 6 || textSize_ > 32) textSize_ = 10;
+
     CreateStatusBar(2);
     const int widths[] = {-1, FromDIP(160)};
     SetStatusWidths(2, widths);
+    buildMenus();
+    buildLayout();
     SetSize(FromDIP(wxSize(1280, 800)));
     Centre();
 
-    refreshTimer_.SetOwner(this);
-    Bind(wxEVT_TIMER, [this](wxTimerEvent&) { refresh(); });
     Bind(wxEVT_ACTIVATE, [this](wxActivateEvent& event) {
         // Wait until the window has finished activating before showing a question.
-        if (event.GetActive()) CallAfter([this] { checkForOutsideChange(); });
+        if (event.GetActive()) {
+            CallAfter([this] {
+                for (std::size_t i = 0; i < tabs_->GetPageCount(); ++i) {
+                    documentAt(i)->checkForOutsideChange();
+                }
+            });
+        }
         event.Skip();
     });
     Bind(wxEVT_CLOSE_WINDOW, [this](wxCloseEvent& event) {
-        if (event.CanVeto() && !confirmDiscard()) {
+        if (event.CanVeto() && !closeAll()) {
             event.Veto();
             return;
         }
@@ -84,38 +89,61 @@ MainFrame::MainFrame() : wxFrame(nullptr, wxID_ANY, "Atropos") {
     });
 
     log("Atropos started.");
-    loadIntoEditor("", kNewFile);
+    newFile(kExamples[0].source);
 }
 
 void MainFrame::buildMenus() {
+    auto* examples = new wxMenu;
+    int id = idNewExample;
+    for (const Example& example : kExamples) {
+        examples->Append(id, example.language);
+        const std::string source = example.source;
+        Bind(wxEVT_MENU, [this, source](wxCommandEvent&) { newFile(source); }, id++);
+    }
     auto* file = new wxMenu;
     file->Append(wxID_NEW, "&New\tCtrl+N");
+    file->AppendSubMenu(examples, "New &From Example");
     file->Append(wxID_OPEN, "&Open...\tCtrl+O");
     file->Append(wxID_SAVE, "&Save\tCtrl+S");
     file->Append(wxID_SAVEAS, "Save &As...\tCtrl+Shift+S");
+    file->Append(idSaveAll, "Save A&ll\tCtrl+Alt+S");
+    file->Append(wxID_CLOSE, "&Close Tab\tCtrl+W");
+    file->AppendSeparator();
+    file->Append(wxID_PREFERENCES, "Se&ttings...\tCtrl+,");
     file->AppendSeparator();
     file->Append(wxID_EXIT, "E&xit");
     auto* build = new wxMenu;
     build->Append(idCompile, "&Compile\tF7");
     auto* view = new wxMenu;
-    view->Append(idZoomIn, "Larger Ladder\tCtrl+=");
-    view->Append(idZoomOut, "Smaller Ladder\tCtrl+-");
-    view->Append(idZoomReset, "Normal Size\tCtrl+0");
+    view->Append(idNextTab, "&Next Tab\tCtrl+PgDn");
+    view->Append(idPreviousTab, "&Previous Tab\tCtrl+PgUp");
+    view->AppendSeparator();
+    view->Append(idZoomIn, "&Larger Drawing\tCtrl+=");
+    view->Append(idZoomOut, "&Smaller Drawing\tCtrl+-");
+    view->Append(idZoomReset, "N&ormal Size\tCtrl+0");
+    view->AppendSeparator();
+    view->Append(idResetLayout, "Place All Boxes &Automatically");
     auto* menus = new wxMenuBar;
     menus->Append(file, "&File");
     menus->Append(build, "&Build");
     menus->Append(view, "&View");
     SetMenuBar(menus);
 
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { newFile(); }, wxID_NEW);
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { chooseFile(); }, wxID_OPEN);
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { save(); }, wxID_SAVE);
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { saveAs(); }, wxID_SAVEAS);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { newFile(kExamples[0].source); }, wxID_NEW);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { chooseFiles(); }, wxID_OPEN);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { current()->save(); }, wxID_SAVE);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { current()->saveAs(); }, wxID_SAVEAS);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { saveAll(); }, idSaveAll);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { editSettings(); }, wxID_PREFERENCES);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { Close(); }, wxID_EXIT);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { compile(); }, idCompile);
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { canvas_->zoomIn(); }, idZoomIn);
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { canvas_->zoomOut(); }, idZoomOut);
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { canvas_->resetZoom(); }, idZoomReset);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { tabs_->AdvanceSelection(true); }, idNextTab);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { tabs_->AdvanceSelection(false); }, idPreviousTab);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { current()->canvas().zoomIn(); }, idZoomIn);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { current()->canvas().zoomOut(); }, idZoomOut);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { current()->canvas().resetZoom(); }, idZoomReset);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { current()->resetLayout(); }, idResetLayout);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { closeTab(); }, wxID_CLOSE);
 }
 
 void MainFrame::buildLayout() {
@@ -123,33 +151,27 @@ void MainFrame::buildLayout() {
     root->SetBackgroundColour(theme::panel());
 
     auto* buttons = new wxBoxSizer(wxHORIZONTAL);
-    auto addButton = [&](const wxString& label, void (MainFrame::*action)()) {
+    const auto addButton = [&](const wxString& label, int command) {
         auto* button = new wxButton(root, wxID_ANY, label);
-        button->Bind(wxEVT_BUTTON, [this, action](wxCommandEvent&) {
-            (this->*action)();
-            editor_->SetFocus();
+        button->Bind(wxEVT_BUTTON, [this, command](wxCommandEvent&) {
+            wxCommandEvent event(wxEVT_MENU, command);
+            ProcessWindowEvent(event);
+            current()->editor().SetFocus();
         });
         buttons->Add(button, 0, wxALL, FromDIP(4));
     };
-    addButton("Open", &MainFrame::chooseFile);
-    auto* saveButton = new wxButton(root, wxID_ANY, "Save");
-    saveButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-        save();
-        editor_->SetFocus();
-    });
-    buttons->Add(saveButton, 0, wxALL, FromDIP(4));
-    addButton("Compile (F7)", &MainFrame::compile);
+    addButton("Open", wxID_OPEN);
+    addButton("Save", wxID_SAVE);
+    addButton("Compile (F7)", idCompile);
+    buttons->AddStretchSpacer();
+    addButton("Settings", wxID_PREFERENCES);
 
     auto* rows = new wxSplitterWindow(root, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                       wxSP_LIVE_UPDATE | wxSP_3DSASH);
-    auto* columns = new wxSplitterWindow(rows, wxID_ANY, wxDefaultPosition, wxDefaultSize,
-                                         wxSP_LIVE_UPDATE | wxSP_3DSASH);
-    editor_ = new SourceEditor(columns);
-    canvas_ = new LadderCanvas(columns);
-    columns->SetMinimumPaneSize(FromDIP(150));
-    columns->SetSashGravity(0.45);
-    columns->SplitVertically(editor_, canvas_);
-
+    tabs_ = new wxAuiNotebook(rows, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+                              wxAUI_NB_TOP | wxAUI_NB_TAB_MOVE | wxAUI_NB_SCROLL_BUTTONS |
+                                  wxAUI_NB_CLOSE_ON_ALL_TABS | wxAUI_NB_MIDDLE_CLICK_CLOSE |
+                                  wxNO_BORDER);
     output_ = new wxNotebook(rows, wxID_ANY);
     problems_ = new wxListCtrl(output_, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                wxLC_REPORT | wxLC_SINGLE_SEL);
@@ -169,242 +191,213 @@ void MainFrame::buildLayout() {
 
     rows->SetMinimumPaneSize(FromDIP(80));
     rows->SetSashGravity(1.0);  // The output keeps its height when the window grows.
-    rows->SplitHorizontally(columns, output_);
+    rows->SplitHorizontally(tabs_, output_);
     // The panes have no real size until the window has been laid out.
-    CallAfter([this, rows, columns] {
-        rows->SetSashPosition(rows->GetSize().y - FromDIP(190));
-        columns->SetSashPosition(columns->GetSize().x * 45 / 100);
-    });
+    CallAfter([this, rows] { rows->SetSashPosition(rows->GetSize().y - FromDIP(190)); });
 
     auto* layout = new wxBoxSizer(wxVERTICAL);
     layout->Add(buttons, 0, wxEXPAND);
     layout->Add(rows, 1, wxEXPAND);
     root->SetSizer(layout);
 
-    // The editor would otherwise insert a dropped file's name as text.
-    editor_->SetDropTarget(new DropTarget(this));
-    canvas_->SetDropTarget(new DropTarget(this));
-
-    canvas_->onRungClicked = [this](atropos::SourcePos pos) { editor_->jumpTo(pos); };
+    tabs_->Bind(wxEVT_AUINOTEBOOK_PAGE_CHANGED, [this](wxAuiNotebookEvent&) {
+        showDocument();
+        // There is no tab for a moment after the last one closes.
+        if (current() != nullptr) current()->editor().SetFocus();
+    });
+    tabs_->Bind(wxEVT_AUINOTEBOOK_PAGE_CLOSE, [this](wxAuiNotebookEvent& event) {
+        if (!documentAt(static_cast<std::size_t>(event.GetSelection()))->confirmClose()) {
+            event.Veto();
+        }
+    });
+    tabs_->Bind(wxEVT_AUINOTEBOOK_PAGE_CLOSED, [this](wxAuiNotebookEvent&) { afterClosingTab(); });
     problems_->Bind(wxEVT_LIST_ITEM_ACTIVATED, [this](wxListEvent& event) {
-        editor_->jumpTo(diagnostics_.at(static_cast<std::size_t>(event.GetIndex())).pos);
-        editor_->SetFocus();
+        const auto index = static_cast<std::size_t>(event.GetIndex());
+        if (index < current()->diagnostics().size()) {
+            current()->jumpTo(current()->diagnostics()[index].pos);
+        }
     });
-    editor_->Bind(wxEVT_STC_CHANGE, [this](wxStyledTextEvent& event) {
-        refreshTimer_.StartOnce(kRefreshDelay);
-        event.Skip();
-    });
-    editor_->Bind(wxEVT_STC_UPDATEUI, [this](wxStyledTextEvent& event) {
-        canvas_->selectLine(editor_->caretLine());
-        SetStatusText(wxString::Format("Line %d, column %d", editor_->caretLine(),
-                                       editor_->GetColumn(editor_->GetCurrentPos()) + 1),
-                      1);
-        event.Skip();
-    });
-    for (auto type : {wxEVT_STC_SAVEPOINTLEFT, wxEVT_STC_SAVEPOINTREACHED}) {
-        editor_->Bind(type, [this](wxStyledTextEvent& event) {
-            updateTitle();
-            event.Skip();
-        });
-    }
 }
 
 // ---------------------------------------------------------------------------
-// Files
+// Tabs
 
-wxString MainFrame::displayName() const {
-    return path_.empty() ? wxString("Untitled") : wxFileName(path_).GetFullName();
+Document* MainFrame::documentAt(std::size_t index) const {
+    return static_cast<Document*>(tabs_->GetPage(index));
 }
 
-void MainFrame::updateTitle() {
-    SetTitle((editor_->IsModified() ? "*" : "") + displayName() + " - Atropos");
+Document* MainFrame::current() const {
+    const int selection = tabs_->GetSelection();
+    return selection < 0 ? nullptr : documentAt(static_cast<std::size_t>(selection));
 }
 
-void MainFrame::loadIntoEditor(const wxString& path, const std::string& text) {
-    path_ = path;
-    fileTime_ = path.empty() ? 0 : wxFileModificationTime(path);
-    hasByteOrderMark_ = text.compare(0, 3, "\xEF\xBB\xBF") == 0;
-    editor_->setSource(hasByteOrderMark_ ? text.substr(3) : text);
-    updateTitle();
-    refresh();
+Document* MainFrame::addDocument() {
+    Document::Events events;
+    events.log = [this](const wxString& line) { log(line); };
+    events.titleChanged = [this](Document& document) { updateTitle(document); };
+    events.analyzed = [this](Document& document) {
+        if (&document == current()) showProblems();
+    };
+    events.caretMoved = [this](Document& document) {
+        if (&document == current()) showCaret();
+    };
+    auto* document = new Document(tabs_, textSize_, events);
+    // The editor would otherwise insert a dropped file's name as text.
+    document->editor().SetDropTarget(new DropTarget(this));
+    document->canvas().SetDropTarget(new DropTarget(this));
+    // The height of the tabs is measured here, so the name must not be empty.
+    tabs_->AddPage(document, document->name(), true);
+    return document;
 }
 
-void MainFrame::newFile() {
-    if (confirmDiscard()) loadIntoEditor("", kNewFile);
-}
-
-void MainFrame::chooseFile() {
-    wxFileDialog dialog(this, "Open", "", "", kFileTypes, wxFD_OPEN | wxFD_FILE_MUST_EXIST);
-    if (dialog.ShowModal() == wxID_OK) openFile(dialog.GetPath());
-}
-
-bool MainFrame::readFile(const wxString& path, std::string& text) {
-    wxString problem;
-    wxLogNull quiet;  // Report problems here instead of in a separate wxWidgets dialog.
-    wxFFile file(path, "rb");
-    if (!file.IsOpened()) {
-        problem = "it could not be opened";
-    } else {
-        text.resize(static_cast<std::size_t>(file.Length()));
-        if (file.Read(&text[0], text.size()) != text.size()) {
-            problem = "it could not be read";
-        } else if (text.find('\0') != std::string::npos ||
-                   (!text.empty() && wxString::FromUTF8(text.data(), text.size()).empty())) {
-            problem = "it is not UTF-8 text";
-        }
-    }
-    if (problem.empty()) return true;
-    log("Could not open " + path + ": " + problem + ".");
-    wxMessageBox("Could not open\n" + path + "\n\nbecause " + problem + ".", "Atropos",
-                 wxOK | wxICON_ERROR, this);
-    return false;
+void MainFrame::newFile(const std::string& text) {
+    Document* document = addDocument();
+    document->startNew(text);
+    document->editor().SetFocus();
 }
 
 void MainFrame::openFile(const wxString& path) {
-    if (!confirmDiscard()) return;
     wxFileName name(path);
     name.MakeAbsolute();
-    std::string text;
-    if (!readFile(name.GetFullPath(), text)) return;
-    loadIntoEditor(name.GetFullPath(), text);
-    log("Opened " + path_);
+    const wxString fullPath = name.GetFullPath();
+    for (std::size_t i = 0; i < tabs_->GetPageCount(); ++i) {
+        const wxString& other = documentAt(i)->path();
+        if (!other.empty() && wxFileName(other).SameAs(name)) {
+            tabs_->SetSelection(i);
+            return;
+        }
+    }
+    // Use the current tab if it only holds an example that was never touched.
+    Document* document = current();
+    const bool isReused = document != nullptr && document->isUntouched();
+    if (!isReused) document = addDocument();
+    if (!document->open(fullPath) && !isReused) {
+        tabs_->DeletePage(static_cast<std::size_t>(tabs_->GetPageIndex(document)));
+    }
+    showDocument();
 }
 
-bool MainFrame::save() {
-    if (path_.empty()) return saveAs();
+void MainFrame::chooseFiles() {
+    wxFileDialog dialog(this, "Open", "", "", "Atropos source (*.atp)|*.atp|All files|*",
+                        wxFD_OPEN | wxFD_FILE_MUST_EXIST | wxFD_MULTIPLE);
+    if (dialog.ShowModal() != wxID_OK) return;
+    wxArrayString paths;
+    dialog.GetPaths(paths);
+    for (const wxString& path : paths) openFile(path);
+}
 
-    if (fileTime_ != 0 && wxFileExists(path_) && wxFileModificationTime(path_) != fileTime_) {
-        const int answer = wxMessageBox(
-            displayName() + " was changed by another program after you opened it.\n\n"
-                            "Replace those changes with yours?",
-            "Atropos", wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, this);
-        if (answer != wxYES) return false;
+void MainFrame::saveAll() {
+    for (std::size_t i = 0; i < tabs_->GetPageCount(); ++i) {
+        if (documentAt(i)->isModified() && !documentAt(i)->save()) return;
     }
+}
 
-    std::string text = editor_->source();
-    if (hasByteOrderMark_) text.insert(0, "\xEF\xBB\xBF");
-    bool written = false;
-    {
-        // Written to a temporary file first, so a failure cannot damage the original.
-        wxLogNull quiet;
-        wxTempFile file(path_);
-        written = file.IsOpened() && file.Write(text.data(), text.size()) && file.Commit();
+bool MainFrame::closeAll() {
+    for (std::size_t i = 0; i < tabs_->GetPageCount(); ++i) {
+        if (!documentAt(i)->isModified()) continue;
+        tabs_->SetSelection(i);  // Show what the question is about.
+        if (!documentAt(i)->confirmClose()) return false;
     }
-    if (!written) {
-        log("Could not save " + path_);
-        wxMessageBox("Could not save\n" + path_ + "\n\nYour changes are still in the editor.",
-                     "Atropos", wxOK | wxICON_ERROR, this);
-        return false;
-    }
-    fileTime_ = wxFileModificationTime(path_);
-    editor_->SetSavePoint();
-    updateTitle();
-    log("Saved " + path_);
     return true;
 }
 
-bool MainFrame::saveAs() {
-    wxFileDialog dialog(this, "Save As", "", path_.empty() ? wxString("untitled.atp") : displayName(),
-                        kFileTypes, wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
-    if (dialog.ShowModal() != wxID_OK) return false;
-    const wxString previousPath = path_;
-    const std::time_t previousTime = fileTime_;
-    wxFileName name(dialog.GetPath());
-    if (!name.HasExt()) name.SetExt("atp");
-    path_ = name.GetFullPath();
-    fileTime_ = 0;  // The dialog already asked about replacing an existing file.
-    if (save()) return true;
-    path_ = previousPath;
-    fileTime_ = previousTime;
-    return false;
+void MainFrame::closeTab() {
+    if (!current()->confirmClose()) return;
+    tabs_->DeletePage(static_cast<std::size_t>(tabs_->GetSelection()));
+    afterClosingTab();
 }
 
-bool MainFrame::confirmDiscard() {
-    if (!editor_->IsModified()) return true;
-    const int answer = wxMessageBox("Save changes to " + displayName() + "?", "Atropos",
-                                    wxYES_NO | wxCANCEL | wxICON_QUESTION, this);
-    if (answer == wxCANCEL) return false;
-    return answer == wxNO || save();
+void MainFrame::afterClosingTab() {
+    if (tabs_->GetPageCount() == 0) newFile(kExamples[0].source);
+    showDocument();
 }
 
-// Another editor, or git, may change the file while it is open here.
-void MainFrame::checkForOutsideChange() {
-    if (path_.empty() || !wxFileExists(path_)) return;
-    const std::time_t now = wxFileModificationTime(path_);
-    if (now == fileTime_) return;
+void MainFrame::showDocument() {
+    Document* document = current();
+    if (document == nullptr) return;
+    updateTitle(*document);
+    showProblems();
+    showCaret();
+}
 
-    if (editor_->IsModified()) {
-        fileTime_ = now;  // Ask once per change.
-        const int answer = wxMessageBox(
-            displayName() + " was changed by another program.\n\n"
-                            "Reload it and lose the changes you have not saved?",
-            "Atropos", wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, this);
-        if (answer != wxYES) return;
+void MainFrame::showCaret() {
+    SourceEditor& editor = current()->editor();
+    SetStatusText(wxString::Format("Line %d, column %d", editor.caretLine(),
+                                   editor.GetColumn(editor.GetCurrentPos()) + 1),
+                  1);
+}
+
+void MainFrame::updateTitle(Document& document) {
+    const wxString name = (document.isModified() ? "*" : "") + document.name();
+    const int index = tabs_->GetPageIndex(&document);
+    if (index != wxNOT_FOUND) {
+        tabs_->SetPageText(static_cast<std::size_t>(index), name);
+        tabs_->SetPageToolTip(static_cast<std::size_t>(index), document.path());
     }
-    std::string text;
-    fileTime_ = now;
-    if (!readFile(path_, text)) return;
-    const int line = editor_->caretLine();
-    loadIntoEditor(path_, text);
-    editor_->jumpTo({line, 1});
-    log("Reloaded " + path_ + ", which was changed by another program.");
+    if (&document == current()) SetTitle(name + " - Atropos");
 }
 
 // ---------------------------------------------------------------------------
 // Compiler
 
-void MainFrame::analyzeSource() {
-    refreshTimer_.Stop();
-    atropos::Diagnostics diagnostics;
-    atropos::SourceFile file = atropos::analyze(editor_->source(), diagnostics);
-    diagnostics_ = diagnostics.sorted();
-    errors_ = diagnostics.errorCount();
-    warnings_ = diagnostics.warningCount();
-    canvas_->show(std::move(file));
-}
-
-void MainFrame::refresh() {
-    analyzeSource();
-    showProblems();
-}
-
 void MainFrame::showProblems() {
-    editor_->showDiagnostics(diagnostics_);
+    const Document& document = *current();
+    const std::vector<atropos::Diagnostic>& diagnostics = document.diagnostics();
     problems_->Freeze();
     problems_->DeleteAllItems();
-    for (std::size_t i = 0; i < diagnostics_.size(); ++i) {
-        const atropos::Diagnostic& diagnostic = diagnostics_[i];
+    for (std::size_t i = 0; i < diagnostics.size(); ++i) {
+        const atropos::Diagnostic& diagnostic = diagnostics[i];
         const bool isError = diagnostic.severity == atropos::Severity::Error;
         const long row = problems_->InsertItem(static_cast<long>(i),
                                                wxString::Format("%d", diagnostic.pos.line));
         problems_->SetItem(row, 1, isError ? "Error" : "Warning");
         problems_->SetItem(row, 2, diagnostic.id);
         problems_->SetItem(row, 3, wxString::FromUTF8(diagnostic.message.c_str()));
-        problems_->SetItemTextColour(row, isError ? theme::error()
-                                                  : theme::warning());
+        problems_->SetItemTextColour(row, isError ? theme::error() : theme::warning());
     }
     problems_->Thaw();
-    output_->SetPageText(0, diagnostics_.empty()
+    output_->SetPageText(0, diagnostics.empty()
                                 ? wxString("Problems")
-                                : wxString::Format("Problems (%zu)", diagnostics_.size()));
-    SetStatusText(diagnostics_.empty()
-                      ? wxString("No problems")
-                      : count(errors_, "error") + ", " + count(warnings_, "warning"));
+                                : wxString::Format("Problems (%zu)", diagnostics.size()));
+    SetStatusText(diagnostics.empty() ? wxString("No problems")
+                                      : count(document.errorCount(), "error") + ", " +
+                                            count(document.warningCount(), "warning"));
 }
 
 void MainFrame::compile() {
+    Document& document = *current();
     wxStopWatch timer;
-    analyzeSource();
+    document.analyze();
     const long elapsed = timer.Time();
-    showProblems();
 
-    log("Compiling " + displayName() + (editor_->IsModified() ? " (with unsaved changes)" : ""));
-    for (const atropos::Diagnostic& diagnostic : diagnostics_) {
-        log("  " + wxString::FromUTF8(
-                       atropos::format(displayName().utf8_string(), diagnostic).c_str()));
+    log("Compiling " + document.name() + (document.isModified() ? " (with unsaved changes)" : ""));
+
+    int errors = document.errorCount();
+    const wxString projectFile = projectFileFor(document.path());
+    std::string settingsText;
+    if (!projectFile.empty() && wxFileExists(projectFile)) {
+        const wxString problem = files::read(projectFile, settingsText);
+        if (!problem.empty()) log("  Could not read " + projectFile + ": " + problem + ".");
     }
-    const wxString totals = count(errors_, "error") + ", " + count(warnings_, "warning");
-    if (errors_ > 0) {
+    atropos::Diagnostics settingsDiagnostics;
+    const atropos::ProjectSettings settings =
+        atropos::parseSettings(settingsText, settingsDiagnostics);
+    errors += settingsDiagnostics.errorCount();
+    for (const atropos::Diagnostic& diagnostic : settingsDiagnostics.sorted()) {
+        log("  " + wxString::FromUTF8(
+                       atropos::format(projectFile.utf8_string(), diagnostic).c_str()));
+    }
+    const std::string overflow(nameOf(settings.integerOverflow));
+    log("  Integer overflow: " + wxString(overflow) +
+        (settingsText.empty() ? " (the default)" : " (from " + projectFile + ")"));
+
+    for (const atropos::Diagnostic& diagnostic : document.diagnostics()) {
+        log("  " + wxString::FromUTF8(
+                       atropos::format(document.name().utf8_string(), diagnostic).c_str()));
+    }
+    const wxString totals =
+        count(errors, "error") + ", " + count(document.warningCount(), "warning");
+    if (errors > 0) {
         log(wxString::Format("Compile failed: %s (%ld ms)", totals, elapsed));
     } else {
         log(wxString::Format("Source is valid: %s (%ld ms). No program was built: code "
@@ -412,9 +405,49 @@ void MainFrame::compile() {
                              totals, elapsed));
     }
     output_->SetSelection(1);
-    editor_->SetFocus();  // On Windows, choosing a tab takes the focus with it.
+    document.editor().SetFocus();  // On Windows, choosing a tab takes the focus with it.
 }
 
 void MainFrame::log(const wxString& line) {
     log_->AppendText(wxDateTime::Now().FormatISOTime() + "  " + line + "\n");
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+
+void MainFrame::editSettings() {
+    const wxString projectFile = projectFileFor(current()->path());
+    std::string text;
+    if (!projectFile.empty() && wxFileExists(projectFile)) {
+        const wxString problem = files::read(projectFile, text);
+        if (!problem.empty()) {
+            wxMessageBox("Could not read\n" + projectFile + "\n\nbecause " + problem + ".",
+                         "Atropos", wxOK | wxICON_ERROR, this);
+            return;
+        }
+    }
+    atropos::Diagnostics ignored;  // Reported when compiling.
+    const atropos::ProjectSettings before = atropos::parseSettings(text, ignored);
+
+    SettingsDialog dialog(this, projectFile, before, textSize_);
+    if (dialog.ShowModal() != wxID_OK) return;
+
+    const atropos::ProjectSettings after = dialog.projectSettings();
+    if (!projectFile.empty() && after.integerOverflow != before.integerOverflow) {
+        const std::string value(nameOf(after.integerOverflow));
+        if (files::write(projectFile,
+                         atropos::withSetting(text, "execution", "integer_overflow", value))) {
+            log("Set integer overflow to " + wxString(value) + " in " + projectFile);
+        } else {
+            wxMessageBox("Could not save\n" + projectFile, "Atropos", wxOK | wxICON_ERROR, this);
+        }
+    }
+    if (dialog.textSize() != textSize_) {
+        textSize_ = dialog.textSize();
+        wxConfig::Get()->Write(kTextSizeKey, textSize_);
+        wxConfig::Get()->Flush();
+        for (std::size_t i = 0; i < tabs_->GetPageCount(); ++i) {
+            documentAt(i)->editor().setTextSize(textSize_);
+        }
+    }
 }

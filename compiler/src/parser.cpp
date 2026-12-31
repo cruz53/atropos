@@ -36,8 +36,36 @@ void Parser::advance() {
     current_ = lexer_.next();
 }
 
-bool Parser::atWord(std::string_view word) const {
-    return current_.kind == TokenKind::Identifier && sameName(current_.text, word);
+bool Parser::atWord(std::string_view word) const { return sameName(current_.text, word); }
+
+bool Parser::atEndWord() const { return isClosingWord(current_.text); }
+
+bool Parser::atProgramWord() const {
+    switch (current_.kind) {
+        case TokenKind::EndOfFile:
+        case TokenKind::KwProgram:
+        case TokenKind::KwEndProgram:
+        case TokenKind::KwLadder:
+        case TokenKind::KwEndLadder:
+        case TokenKind::KwRung:
+        case TokenKind::KwVar:
+        case TokenKind::KwEndVar:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool Parser::acceptWord(std::string_view word) {
+    if (!atWord(word)) return false;
+    advance();
+    return true;
+}
+
+void Parser::expectWord(std::string_view word, const std::string& context) {
+    if (acceptWord(word)) return;
+    fail(current_.pos, "ATP0224",
+         "expected " + std::string(word) + " " + context + ", found " + describe(current_));
 }
 
 bool Parser::accept(TokenKind kind) {
@@ -60,8 +88,7 @@ void Parser::expectSemicolon(const std::string& after) {
     if (accept(TokenKind::Semicolon)) return;
     const std::string message = "expected ';' to end " + after;
     const bool startsSomethingNew =
-        current_.pos.line > previousEnd_.line || at(TokenKind::EndOfFile) ||
-        at(TokenKind::KwRung) || at(TokenKind::KwEndLadder) || at(TokenKind::KwEndVar);
+        current_.pos.line > previousEnd_.line || atProgramWord() || atEndWord();
     // Point at the end of the statement, not at whatever follows it.
     if (!startsSomethingNew) fail(previousEnd_, "ATP0208", message);
     diagnostics_.error(previousEnd_, "ATP0208", message);
@@ -77,13 +104,18 @@ void Parser::fail(SourcePos pos, const std::string& id, const std::string& messa
 
 void Parser::rejectReservedName(const Token& name) {
     const std::string text = toUpper(name.text);
-    if (text == "AND" || text == "OR" || text == "NOT") {
+    if (language_ == Language::Ladder && (text == "AND" || text == "OR" || text == "NOT")) {
         const char* symbol = text == "AND" ? "&" : text == "OR" ? "|" : "!";
         fail(name.pos, "ATP0204",
              "'" + text + "' is a Structured Text operator; ladder uses '" + symbol + "'");
     }
     if (text == "TRUE" || text == "FALSE") {
         fail(name.pos, "ATP0205", "'" + text + "' cannot be used as a contact, a coil, or a name");
+    }
+    // The same words are reserved in every language, so that a variable can be used in
+    // all of them (spec/language.md 3.4).
+    if (isReservedWord(text)) {
+        fail(name.pos, "ATP0206", "'" + text + "' is a reserved word and cannot be used as a name");
     }
     ElementaryType type{};
     if (isActionName(text) || isComparisonName(text) || findElementaryType(text, type) ||
@@ -155,8 +187,12 @@ Program Parser::parseProgram() {
             parseVarBlock(program.declarations);
         } else if (at(TokenKind::KwLadder)) {
             program.bodies.push_back(parseLadderBody());
-        } else if (atWord("ST") || atWord("FBD") || atWord("SFC")) {
-            skipUnsupportedBody();
+        } else if (atWord("ST")) {
+            program.bodies.push_back(parseStBody());
+        } else if (atWord("FBD")) {
+            program.bodies.push_back(parseFbdBody());
+        } else if (atWord("SFC")) {
+            program.bodies.push_back(parseSfcBody());
         } else {
             diagnostics_.error(current_.pos, "ATP0202",
                                "expected VAR, a control language body, or END_PROGRAM, found " +
@@ -218,46 +254,45 @@ Declaration Parser::parseDeclaration() {
     return declaration;
 }
 
-void Parser::skipUnsupportedBody() {
+void Parser::parseBodyHeader(std::string& name, SourcePos& pos) {
     const Token language = current_;
-    diagnostics_.error(language.pos, "ATP0901",
-                       language.text + " bodies are not supported yet; this one was skipped");
-    // current_ is the language word, so the lexer is positioned just after it.
-    if (!lexer_.skipPastWord("END_" + language.text)) {
-        diagnostics_.error(language.pos, "ATP0203",
-                           language.text + " has no matching END_" + language.text);
-    }
+    pos = language.pos;
     advance();
+    try {
+        const Token token = expectName("a name for the " + toUpper(language.text) + " body");
+        name = token.text;
+        pos = token.pos;
+    } catch (const SyntaxError&) {
+        // Go on without a name. The error is already reported.
+    }
+}
+
+void Parser::expectClosing(const std::string& word, const std::string& what, SourcePos start) {
+    if (acceptWord(word)) return;
+    diagnostics_.error(start, "ATP0203", what + " has no matching " + word);
 }
 
 LadderBody Parser::parseLadderBody() {
     LadderBody body;
+    language_ = Language::Ladder;
     const SourcePos start = current_.pos;
-    advance();  // LADDER
-    body.pos = start;
-    try {
-        const Token name = expectName("a name for the LADDER body");
-        body.name = name.text;
-        body.pos = name.pos;
-    } catch (const SyntaxError&) {
-        recoverToSemicolon();
-    }
+    parseBodyHeader(body.name, body.pos);
+    parseRungs(body.rungs, "END_LADDER");
+    expectClosing("END_LADDER", "LADDER", start);
+    return body;
+}
 
+void Parser::parseRungs(std::vector<Rung>& rungs, std::string_view closing) {
     for (;;) {
-        if (accept(TokenKind::KwEndLadder)) return body;
-        if (at(TokenKind::EndOfFile) || at(TokenKind::KwEndProgram) ||
+        if (atWord(closing) || at(TokenKind::EndOfFile) || at(TokenKind::KwEndProgram) ||
             at(TokenKind::KwProgram) || at(TokenKind::KwLadder)) {
-            diagnostics_.error(start, "ATP0203", "LADDER has no matching END_LADDER");
-            return body;
+            return;
         }
-        try {
-            if (!at(TokenKind::KwRung)) {
-                const Token unexpected = current_;
-                advance();  // Always move on, or a stray VAR would be seen forever.
-                fail(unexpected.pos, "ATP0202",
-                     "expected RUNG or END_LADDER, found " + describe(unexpected));
-            }
-        } catch (const SyntaxError&) {
+        if (!at(TokenKind::KwRung)) {
+            diagnostics_.error(current_.pos, "ATP0202",
+                               "expected RUNG or " + std::string(closing) + ", found " +
+                                   describe(current_));
+            advance();  // Always move on, or a stray VAR would be seen forever.
             recoverToSemicolon();
             continue;
         }
@@ -271,7 +306,7 @@ LadderBody Parser::parseLadderBody() {
             recoverToSemicolon();
         }
         rung.end = previousEnd_;
-        if (!rung.name.empty()) body.rungs.push_back(std::move(rung));
+        if (!rung.name.empty()) rungs.push_back(std::move(rung));
     }
 }
 
@@ -284,40 +319,24 @@ void Parser::recoverInProgram() {
     }
 }
 
-// Skips to the end of the damaged rung or declaration.
+// Skips to the end of the damaged rung, statement, or declaration.
 void Parser::recoverToSemicolon() {
-    for (;;) {
-        switch (current_.kind) {
-            case TokenKind::Semicolon:
-                advance();
-                return;
-            case TokenKind::EndOfFile:
-            case TokenKind::KwRung:
-            case TokenKind::KwLadder:
-            case TokenKind::KwEndLadder:
-            case TokenKind::KwProgram:
-            case TokenKind::KwEndProgram:
-            case TokenKind::KwVar:
-            case TokenKind::KwEndVar:
-                return;
-            default:
-                advance();
-        }
+    while (!atProgramWord() && !atEndWord()) {
+        const bool isSemicolon = at(TokenKind::Semicolon);
+        advance();
+        if (isSemicolon) return;
     }
 }
 
 // ---------------------------------------------------------------------------
-// Rungs
+// Ladder
 
 void Parser::parseRung(Rung& rung) {
     advance();  // RUNG
-    nestingDepth_ = 0;
-    elementCount_ = 0;
-
     const Token name = expectName("a rung name");
     rung.name = name.text;
     rung.pos = name.pos;
-    rung.condition = parseExpression();
+    rung.condition = parseContactExpression();
 
     if (!at(TokenKind::Arrow)) {
         fail(current_.pos, "ATP0207",
@@ -326,6 +345,12 @@ void Parser::parseRung(Rung& rung) {
     while (accept(TokenKind::Arrow)) rung.targets.push_back(parseTarget());
 
     expectSemicolon("rung '" + rung.name + "'");
+}
+
+std::unique_ptr<Expression> Parser::parseContactExpression() {
+    nestingDepth_ = 0;
+    elementCount_ = 0;
+    return parseExpression();
 }
 
 // Power-flow binding (spec/ladder.md 4.1): there is no operator precedence.
@@ -440,21 +465,29 @@ Target Parser::parseTarget() {
 
     Coil coil;
     coil.variable = finishReference(name);
-    if (accept(TokenKind::LParen)) {
-        if (atWord("S")) {
-            coil.kind = Coil::Kind::Set;
-        } else if (atWord("R")) {
-            coil.kind = Coil::Kind::Reset;
-        } else {
-            fail(name.pos, "ATP0216",
-                 "'" + coil.variable.name +
-                     "' is not a standard action, and a coil can only be followed by (S) to "
-                     "set or (R) to reset");
-        }
-        advance();
-        expect(TokenKind::RParen, "ATP0210", "expected ')' after the coil qualifier");
+    if (!parseCoilQualifier(coil)) {
+        fail(name.pos, "ATP0216",
+             "'" + coil.variable.name +
+                 "' is not a standard action, and a coil can only be followed by (S) to set or "
+                 "(R) to reset");
     }
     return coil;
+}
+
+// Reads an optional (S) or (R). Returns false if there is something else in the
+// parentheses.
+bool Parser::parseCoilQualifier(Coil& coil) {
+    if (!accept(TokenKind::LParen)) return true;
+    if (atWord("S")) {
+        coil.kind = Coil::Kind::Set;
+    } else if (atWord("R")) {
+        coil.kind = Coil::Kind::Reset;
+    } else {
+        return false;
+    }
+    advance();
+    expect(TokenKind::RParen, "ATP0210", "expected ')' after S or R");
+    return true;
 }
 
 FunctionBlockCall Parser::parseFunctionBlockCall(const Token& instance) {

@@ -21,18 +21,34 @@ add_library(atropos_frontend STATIC
   compiler/src/ast_json.cpp
   compiler/src/catalog.cpp
   compiler/src/check.cpp
+  compiler/src/check_fbd.cpp
+  compiler/src/check_ladder.cpp
+  compiler/src/check_sfc.cpp
+  compiler/src/check_st.cpp
   compiler/src/diagnostic.cpp
   compiler/src/frontend.cpp
+  compiler/src/functions.cpp
   compiler/src/lexer.cpp
   compiler/src/parser.cpp
+  compiler/src/parser_fbd.cpp
+  compiler/src/parser_sfc.cpp
+  compiler/src/parser_st.cpp
+  compiler/src/semantics.cpp
+  compiler/src/settings.cpp
   compiler/src/symbols.cpp
   compiler/src/types.cpp
 )
 target_include_directories(atropos_frontend PUBLIC compiler/src)
 target_link_libraries(atropos_frontend PRIVATE atropos_warnings)
 
-# Works out ladder drawings. It has no GUI dependency.
-add_library(atropos_view STATIC view/src/ladder_picture.cpp)
+# Works out the drawings of ladder, FBD, and SFC. It has no GUI dependency.
+add_library(atropos_view STATIC
+  view/src/draw_fbd.cpp
+  view/src/draw_ladder.cpp
+  view/src/draw_sfc.cpp
+  view/src/layout.cpp
+  view/src/picture.cpp
+)
 target_include_directories(atropos_view PUBLIC view/src)
 target_link_libraries(atropos_view PUBLIC atropos_frontend PRIVATE atropos_warnings)
 

@@ -1,0 +1,53 @@
+// Mistakes in Function Block Diagram.
+
+PROGRAM DiagramMistakes
+
+VAR
+    A, B, X, Y, Z : BOOL;
+    Count : INT;
+    Temp : REAL;
+    T1, T2, T3 : TON;
+END_VAR
+
+FBD Syntax
+    NETWORK One
+        AND(GT(Count, 5), B) -> X;              //! ATP0243
+        AND(A, B);                              //! ATP0242
+        WIRE W1 := A;                           //! ATP0241
+        T1:TON(IN := A) -> X;                   //! ATP0242
+        X := A;                                 //! ATP0242
+        A -> X(S);                              //! ATP0242
+        AND(A, B) -> !X;                        //! ATP0215
+        AND(A, B) -> Y                          //! ATP0208
+    NETWORK Empty                               //! ATP0240
+    NETWORK One                                 //! ATP0301
+        A -> Z;
+    AND := 5;                                   //! ATP0206
+END_FBD
+
+FBD Types
+    NETWORK Wires
+        AND(Late, A) -> X;                      //! ATP0306
+        WIRE Late := OR(A, B);
+        WIRE Late := OR(A, B);                  //! ATP0301
+        WIRE Count := OR(A, B);                 //! ATP0301
+        A -> Late;                              //! ATP0408
+        AND(Laet, A) -> Y;                      //! ATP0401 ATP0411
+
+    NETWORK Pins
+        AND(Count, A) -> Temp;                  //! ATP0404 ATP0404
+        AND(A) -> Count;                        //! ATP0414
+        NOT(A) -> Count;                        //! ATP0414 ATP0411
+        TON(A, T#1s) -> Count;                  //! ATP0414 ATP0411
+        WIRE Bad := ADD(A, 1);                  //! ATP0404
+        !Count -> Z;                            //! ATP0403 ATP0411
+        T1:TON(IN := Count, PT := T#1s);        //! ATP0404
+        T2:TON(PT := T#1s);                     //! ATP0416
+        T3:CTU(CU := A);                        //! ATP0407
+        T3:TON(IN := A, CU := A);               //! ATP0304
+
+    NETWORK Scope
+        Bad -> X;                               //! ATP0401 ATP0411
+END_FBD
+
+END_PROGRAM

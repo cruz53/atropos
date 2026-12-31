@@ -1,0 +1,102 @@
+// Mistakes in Structured Text.
+
+PROGRAM TextMistakes
+
+VAR
+    A, B : BOOL;
+    Count, i, k : INT;
+    Big : DINT;
+    Temp : REAL;
+    Wide : ULINT;
+    Offset : LINT;
+    T1, T2, T3 : TON;
+    Mod : INT;                                  //! ATP0206
+END_VAR
+
+ST Syntax
+    A = TRUE;                                   //! ATP0231
+    A := B & TRUE;                              //! ATP0204
+    A := B | TRUE;                              //! ATP0204
+    A := !B;                                    //! ATP0204
+    A := 1 < Count < 5;                         //! ATP0234
+    Temp := Temp ** 2;                          //! ATP0234
+    A := (B AND TRUE;                           //! ATP0210
+    A := ;                                      //! ATP0220
+    T1:TON(IN := A);                            //! ATP0232
+    A -> B;                                     //! ATP0232
+    RETURN;                                     //! ATP0902
+    Count := 5                                  //! ATP0208
+    Count := 6;
+    IF A B := TRUE; END_IF;                     //! ATP0224
+    IF A & B THEN                               //! ATP0204
+        Count := 1;
+    ELSE IF B THEN                              //! ATP0203
+        Count := 2;
+    END_IF;
+END_ST
+
+ST Stray
+    END_IF;                                     //! ATP0202
+    Count := 1;
+    WHILE A DO                                  //! ATP0203
+        Count := 2;
+END_ST
+
+ST Types
+    Strat := TRUE;                              //! ATP0401
+    Count := TRUE;                              //! ATP0404
+    A := Count;                                 //! ATP0404
+    Count := Big;                               //! ATP0404
+    Count := 1.5;                               //! ATP0404
+    Count := 40000;                             //! ATP0405
+    Count := 200 * 200;                         //! ATP0405
+    Big := Count * Count;                       //! ATP0413
+    Count := A + 1;                             //! ATP0404
+    A := Count AND B;                           //! ATP0403
+    A := NOT Count;                             //! ATP0403
+    Temp := -A;                                 //! ATP0404
+    A := Wide > Offset;                         //! ATP0404
+    A := A < B;                                 //! ATP0404
+    Count := Count / 0;                         //! ATP0417
+    Count := 5 / 0;                             //! ATP0417
+    Temp := Temp MOD 2;                         //! ATP0404
+    A := T1;                                    //! ATP0403
+    T1 := A;                                    //! ATP0408
+    T1.PT := T#1s;                              //! ATP0408
+    Temp := SQRT(Temp, 2.0);                    //! ATP0414
+    Temp := SQUARE(Temp);                       //! ATP0414
+    A := GT(Count, 5);                          //! ATP0414
+    Temp := SQRT(A);                            //! ATP0404
+    IF Count THEN Count := 1; END_IF;           //! ATP0403
+END_ST
+
+ST Blocks
+    T1(IN := A, PT := 5);                       //! ATP0404
+    T1(IN := A);                                //! ATP0410
+    T2(IN := A, IN := B, DN := A);              //! ATP0301 ATP0304
+    Count(IN := A);                             //! ATP0407
+    IF A THEN
+        T3(IN := B, PT := T#1s);                //! ATP0412
+    END_IF;
+END_ST
+
+ST Loops
+    EXIT;                                       //! ATP0420
+    FOR Temp := 1 TO 5 DO Count := 1; END_FOR;  //! ATP0404
+    FOR i := 1 TO 5 BY 0 DO Count := 1; END_FOR;    //! ATP0418
+    FOR i := 1 TO 5 BY k DO Count := 1; END_FOR;    //! ATP0418
+    FOR i := 1 TO 5 DO
+        i := 3;                                 //! ATP0418
+        FOR i := 1 TO 2 DO Count := 1; END_FOR; //! ATP0418
+    END_FOR;
+    CASE Temp OF 1: Count := 1; END_CASE;       //! ATP0404
+    CASE Count OF
+        1..5: Count := 1;
+        5: Count := 2;                          //! ATP0419
+        9..7: Count := 3;                       //! ATP0419
+        40000: Count := 4;                      //! ATP0405
+        1.5: Count := 5;                        //! ATP0404
+    END_CASE;
+END_ST
+
+END_PROGRAM

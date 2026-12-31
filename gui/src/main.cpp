@@ -1,4 +1,4 @@
-// The Atropos development environment. An optional argument is a file to open.
+// The Atropos development environment. Arguments are files to open.
 #include <wx/wx.h>
 
 #include "main_frame.h"
@@ -12,7 +12,7 @@ public:
         SetAppearance(Appearance::Dark);
         auto* frame = new MainFrame();
         frame->Show();
-        if (argc > 1) frame->openFile(argv[1]);
+        for (int i = 1; i < argc; ++i) frame->openFile(argv[i]);
         return true;
     }
 };

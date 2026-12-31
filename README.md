@@ -56,8 +56,9 @@ not the canonical project format.
 
 Atropos source encodes program **topology**, never graphical **layout**.
 The graphical rendering of a rung, network, or chart is derived
-deterministically from the parsed source: one canonical picture, no layout
-metadata, no layout diffs.
+deterministically from the parsed source: one canonical picture, with no layout
+in the source and no layout diffs. FBD boxes can be moved by hand; their
+positions go in a separate, optional file that never affects the program.
 
 The intended model is:
 
@@ -101,10 +102,8 @@ A project may contain Ladder Diagram, Structured Text, Function Block Diagram,
 and Sequential Function Chart logic while sharing a common type and variable
 system.
 
-In the following example, the Ladder Diagram body reflects the current
-working draft of the Atropos ladder format, which the compiler accepts. The ST,
-FBD, and SFC bodies follow the drafts in `spec/` and are not implemented yet. The
-variable declarations are left out:
+The following example follows the working drafts in `spec/`, which the compiler
+can check. The variable declarations are left out:
 
 ```text
 PROGRAM BatchSystem
@@ -424,11 +423,11 @@ automation vendor or standards organization.
 Atropos is currently at the beginning of specification and architecture
 development.
 
-There is no production compiler or runtime. The first part of the compiler, the
-ladder front end, parses and checks ladder source. It does not generate code yet.
+There is no production compiler or runtime. The first part of the compiler parses
+and checks all four languages. It does not generate code yet, so nothing runs.
 See [compiler/README.md](compiler/README.md) to build it.
 
-A desktop application shows the text and the ladder drawing side by side. See
+A desktop application shows the text and its drawing side by side. See
 [gui/README.md](gui/README.md).
 
 The immediate priorities are:
@@ -441,11 +440,10 @@ The immediate priorities are:
 5. Define the initial textual Ladder Diagram representation.
    *(working draft in `spec/ladder.md`)*
 6. Define the Structured Text language profile, and the text forms of FBD and
-   SFC. *(drafts in `spec/`)*
+   SFC. *(working drafts in `spec/`)*
 7. Define the Atropos intermediate representation.
 8. Define the compiler/runtime ABI boundary.
-9. Build the first parser and semantic analysis prototype. *(working
-   for ladder)*
+9. Build the first parser and semantic analysis prototype. *(working)*
 10. Execute a minimal mixed-language control application in simulation.
 
 The project is intentionally beginning with specification work before

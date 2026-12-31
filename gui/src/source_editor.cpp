@@ -15,7 +15,7 @@ const char* const kKeywords =
     "program end_program var end_var ladder end_ladder rung st end_st fbd end_fbd sfc end_sfc "
     "true false if then elsif else end_if case of end_case for to by do end_for while "
     "end_while repeat until end_repeat exit continue and or xor not mod network wire step "
-    "end_step initial transition from when action end_action";
+    "end_step initial transition from when action end_action clear";
 // The lexer has one keyword list, so types and standard elements share it.
 const char* const kStandardNames =
     " bool sint int dint lint usint uint udint ulint real lreal time"
@@ -23,8 +23,8 @@ const char* const kStandardNames =
 
 }  // namespace
 
-SourceEditor::SourceEditor(wxWindow* parent) : wxStyledTextCtrl(parent, wxID_ANY) {
-    wxFontInfo font = wxFontInfo(10).Family(wxFONTFAMILY_TELETYPE);
+SourceEditor::SourceEditor(wxWindow* parent, int textSize) : wxStyledTextCtrl(parent, wxID_ANY) {
+    wxFontInfo font = wxFontInfo(textSize).Family(wxFONTFAMILY_TELETYPE);
     if (wxFontEnumerator::IsValidFacename("Consolas")) font.FaceName("Consolas");
     StyleSetFont(wxSTC_STYLE_DEFAULT, wxFont(font));
     StyleSetForeground(wxSTC_STYLE_DEFAULT, theme::text());
@@ -77,6 +77,11 @@ SourceEditor::SourceEditor(wxWindow* parent) : wxStyledTextCtrl(parent, wxID_ANY
         }
         event.Skip();
     });
+}
+
+void SourceEditor::setTextSize(int points) {
+    for (int style = 0; style <= wxSTC_STYLE_MAX; ++style) StyleSetSize(style, points);
+    updateLineNumberWidth();
 }
 
 void SourceEditor::updateLineNumberWidth() {

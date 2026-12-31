@@ -171,11 +171,12 @@ output, or internal. Connecting variables to I/O is target configuration
 
 ## 7. Not Defined Yet
 
-* Explicit conversion functions, such as `DINT_TO_REAL`
 * Global variables shared between Programs
 * Retained variables and constants (`VAR RETAIN`, `VAR CONSTANT`)
 * Arrays, structures, enumerations, and strings
 * Bit strings (`BYTE`, `WORD`, `DWORD`, `LWORD`) and bit access
 * Dates and times of day
 * User-defined Functions and Function Blocks
-* Arithmetic, and what happens on overflow or division by zero
+
+Conversion functions and arithmetic are defined in `structured-text.md` §6 and §7, and
+overflow in `project-settings.md` §3.

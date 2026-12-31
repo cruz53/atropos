@@ -44,10 +44,6 @@ const TypeInfo& infoOf(ElementaryType type) {
     return kTypes[0];  // Not reached: the table lists every type.
 }
 
-bool isWhole(const std::string& number) {
-    return number.find_first_of(".eE") == std::string::npos;
-}
-
 bool wholeNumberFits(const std::string& text, const TypeInfo& info) {
     const bool negative = text[0] == '-';
     std::uint64_t magnitude = 0;
@@ -100,11 +96,29 @@ bool convertsTo(ElementaryType from, ElementaryType to) {
     return true;
 }
 
-bool haveCommonType(ElementaryType a, ElementaryType b) {
-    for (const TypeInfo& info : kTypes) {
-        if (convertsTo(a, info.type) && convertsTo(b, info.type)) return true;
+std::optional<ElementaryType> commonType(ElementaryType a, ElementaryType b) {
+    if (a == b) return a;
+    // Smallest first.
+    for (ElementaryType type :
+         {ElementaryType::Sint, ElementaryType::Usint, ElementaryType::Int, ElementaryType::Uint,
+          ElementaryType::Dint, ElementaryType::Udint, ElementaryType::Lint, ElementaryType::Ulint,
+          ElementaryType::Real, ElementaryType::Lreal}) {
+        if (convertsTo(a, type) && convertsTo(b, type)) return type;
     }
-    return false;
+    return std::nullopt;
+}
+
+bool isInteger(ElementaryType type) {
+    const Family family = infoOf(type).family;
+    return family == Family::Signed || family == Family::Unsigned;
+}
+
+bool isReal(ElementaryType type) { return infoOf(type).family == Family::Real; }
+
+bool isNumber(ElementaryType type) { return isInteger(type) || isReal(type); }
+
+bool isWholeNumber(const std::string& text) {
+    return text.find_first_of(".eE") == std::string::npos;
 }
 
 LiteralProblem checkLiteral(const Value& literal, ElementaryType type) {
@@ -123,7 +137,7 @@ LiteralProblem checkLiteral(const Value& literal, ElementaryType type) {
             if (realNumberFits(text, type)) return {};
             return {"ATP0405", text + " is out of range for " + typeName};
         }
-        if (!isWhole(text)) {
+        if (!isWholeNumber(text)) {
             return {"ATP0404", text + " is not a whole number, so it cannot be used as " + typeName};
         }
         if (wholeNumberFits(text, info)) return {};

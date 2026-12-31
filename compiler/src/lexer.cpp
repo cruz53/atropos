@@ -168,27 +168,6 @@ std::string Lexer::takeWord() {
     return word;
 }
 
-bool Lexer::skipPastWord(std::string_view word) {
-    while (!atEnd()) {
-        if (skipComment()) continue;
-        const char c = peek();
-        if (isWordStart(c)) {
-            if (sameName(takeWord(), word)) return true;
-        } else if (c == '\'' || c == '"') {
-            // A string ends at its closing quote, or at the end of the line.
-            advance();
-            while (!atEnd() && peek() != c && peek() != '\n') {
-                if (peek() == '$') advance();  // IEC escape, such as $'
-                advance();
-            }
-            advance();
-        } else {
-            advance();
-        }
-    }
-    return false;
-}
-
 void Lexer::lexNumber(Token& token) {
     token.kind = TokenKind::Number;
     auto take = [&] {
@@ -269,12 +248,23 @@ Token Lexer::next() {
             else if (c == ':') symbol(TokenKind::Colon, 1);
             else if (c == ';') symbol(TokenKind::Semicolon, 1);
             else if (c == ',') symbol(TokenKind::Comma, 1);
+            else if (c == '.' && peek(1) == '.') symbol(TokenKind::DotDot, 2);
             else if (c == '.') symbol(TokenKind::Dot, 1);
             else if (c == '&') symbol(TokenKind::Amp, 1);
             else if (c == '|') symbol(TokenKind::Pipe, 1);
             else if (c == '!') symbol(TokenKind::Bang, 1);
             else if (c == '(') symbol(TokenKind::LParen, 1);
             else if (c == ')') symbol(TokenKind::RParen, 1);
+            else if (c == '+') symbol(TokenKind::Plus, 1);
+            else if (c == '-') symbol(TokenKind::Minus, 1);
+            else if (c == '*') symbol(TokenKind::Star, 1);
+            else if (c == '/') symbol(TokenKind::Slash, 1);
+            else if (c == '<' && peek(1) == '=') symbol(TokenKind::LessEqual, 2);
+            else if (c == '<' && peek(1) == '>') symbol(TokenKind::NotEqual, 2);
+            else if (c == '<') symbol(TokenKind::Less, 1);
+            else if (c == '>' && peek(1) == '=') symbol(TokenKind::GreaterEqual, 2);
+            else if (c == '>') symbol(TokenKind::Greater, 1);
+            else if (c == '=') symbol(TokenKind::Equal, 1);
             else {
                 // Take the whole character, which may be several bytes of UTF-8.
                 std::string character(1, c);

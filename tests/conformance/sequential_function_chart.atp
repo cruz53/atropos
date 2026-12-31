@@ -1,0 +1,87 @@
+// Sequential Function Charts that are all correct
+// (spec/sequential-function-chart.md).
+
+PROGRAM Charts
+
+VAR
+    StartPB, Fault, EStopOK, ClearPB, HighLevel, LowLevel, PermissiveOK : BOOL;
+    ReadyLight, FillValve, Mixer, DrainValve, MixDoneFlag, Filling_Now : BOOL;
+    FullA, FullB, ValveA, ValveB, Running, Step : BOOL;
+    BatchCount : INT;
+    MixTimer : TON;
+END_VAR
+
+SFC BatchSequence RESET WHEN !EStopOK CLEAR WHEN ClearPB & StartPB
+
+    STEP Idle INITIAL
+        -> ReadyLight;
+    END_STEP
+
+    STEP Filling
+        -> FillValve;
+        -> Running;
+        DO CountBatch(ENTRY);
+    END_STEP
+
+    STEP Mixing
+        -> Mixer;
+        -> Running;                 // Several steps may drive one output.
+        -> MixDoneFlag(R);
+        DO Watch;
+        DO Finish(EXIT);
+    END_STEP
+
+    STEP Draining
+        -> DrainValve;
+        -> MixDoneFlag(S);
+    END_STEP
+
+    TRANSITION StartBatch  FROM Idle     TO Filling  WHEN StartPB & !Fault;
+    TRANSITION Full        FROM Filling  TO Mixing   WHEN HighLevel;
+    TRANSITION FillTooLong FROM Filling  TO Idle     WHEN GE(Filling.T, T#5m);
+    TRANSITION Mixed       FROM Mixing   TO Draining WHEN GE(Mixing.T, T#30s) | Fault;
+    TRANSITION Empty       FROM Draining TO Idle     WHEN !LowLevel;
+
+    ACTION CountBatch : ST
+        BatchCount := BatchCount + 1;
+    END_ACTION
+
+    ACTION Watch : LADDER
+        RUNG Watching Mixing.X & MixTimer:TON(PT := T#10s) -> Step;
+    END_ACTION
+
+    ACTION Finish : FBD
+        NETWORK Done
+            FALSE -> Step;
+    END_ACTION
+
+END_SFC
+
+SFC Parallel
+
+    STEP Ready INITIAL
+    END_STEP
+    STEP FillA
+        -> ValveA;
+    END_STEP
+    STEP DoneA
+    END_STEP
+    STEP FillB
+        -> ValveB;
+    END_STEP
+    STEP Together
+    END_STEP
+
+    TRANSITION StartBoth FROM Ready TO (FillA, FillB) WHEN StartPB;
+    TRANSITION AFull     FROM FillA TO DoneA WHEN FullA;
+    TRANSITION BothDone  FROM (DoneA, FillB) TO Together WHEN PermissiveOK & FullB;
+    TRANSITION Again     FROM Together TO Ready WHEN !StartPB;
+
+END_SFC
+
+// Steps can be read from any language.
+ST Status
+    Filling_Now := Filling.X AND Filling.T > T#1s;
+END_ST
+
+END_PROGRAM

@@ -1,8 +1,10 @@
 # Atropos Development Environment
 
-A desktop application that shows ladder source as text and as a drawing, side by
-side. The text is the program. The drawing is worked out from it every time it
-changes, and no layout is stored.
+A desktop application that shows source as text and as a drawing, side by side. The
+text is the program, and the drawing is worked out from it every time it changes.
+
+Ladder Diagram, Function Block Diagram, and Sequential Function Chart are drawn. A file
+with only Structured Text gets the whole width, because it has no drawing.
 
 ## Build
 
@@ -24,32 +26,50 @@ required.
 
 | To | Do this |
 |---|---|
-| Open a file | **Open**, or drop it on the window, or pass it on the command line |
-| Find a rung's text | Click the rung in the drawing |
-| Find a rung's drawing | Click its text; the rung is highlighted |
+| Open files | **Open**, or drop them on the window, or pass them on the command line. Each gets a tab. |
+| Start from an example | **File > New From Example** |
+| Change tabs | Click one, or Ctrl+PgDn and Ctrl+PgUp. Ctrl+W closes it. |
+| Find the text of something drawn | Click it in the drawing |
+| Find the drawing of some text | Click the text; its rung, box, or step is highlighted |
+| Move an FBD box | Drag it. **View > Place All Boxes Automatically** puts them all back. |
 | Go to a mistake | Double-click it under **Problems** |
-| Compile | **Compile**, or F7. The result goes to **Log** |
+| Compile | **Compile**, or F7. The result goes to **Log**. |
 | Resize the drawing | Ctrl and the mouse wheel over the drawing |
+| Change settings | **Settings**, or Ctrl+, |
 
-Problems update as you type. A rung with a syntax error keeps its place and says so
-until it is fixed.
+Problems update as you type. A part with a syntax error is not drawn until it is fixed.
 
 Compiling checks the program. It does not build anything that runs yet, because the
 compiler does not generate code yet.
+
+## Files it writes
+
+| File | Contents |
+|---|---|
+| `Name.atp` | The program. Written only when you save. |
+| `Name.atp.layout` | Where FBD boxes were moved to. Written as soon as you move one, and never affects the program. Deleting it is safe. |
+| `atropos.project` | Settings that change how the program behaves (`spec/project-settings.md`). Written by the Execution page of Settings. |
+
+The size of the text is kept for each user, not with the project.
 
 ## How the code is laid out
 
 | File | Job |
 |---|---|
-| `src/main_frame` | The window: menus, files, problems, log |
+| `src/main_frame` | The window: menus, tabs, problems, log |
+| `src/document` | One open file: loads, saves, and checks it |
 | `src/source_editor` | The text side |
-| `src/ladder_canvas` | The drawing side: paints, scrolls, zooms |
+| `src/drawing_canvas` | The drawing side: paints, scrolls, zooms, moves boxes |
+| `src/settings_dialog` | The settings window |
+| `src/files` | Reading and writing files |
+| `src/examples.h` | The programs under New From Example |
 | `src/theme.h` | Every color. The application is dark; change it here |
-| `../view/src/ladder_picture` | Decides where every wire and contact goes |
+| `../view/src` | Decides where everything goes: `draw_ladder`, `draw_fbd`, `draw_sfc` |
 
-`ladder_picture` does not use wxWidgets. The tests treat its drawings as circuits and
-check that they conduct exactly when the logic says they should.
+The `view` library does not use wxWidgets. The tests treat ladder and FBD drawings as
+circuits, and check that they do what the source says.
 
 ## Not supported yet
 
-The drawing cannot be edited. Comments are not shown in it.
+Moving FBD boxes is the only change that can be made in a drawing. Comments are not shown
+in it.

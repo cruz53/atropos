@@ -1,6 +1,6 @@
 # Atropos Structured Text Specification
 
-**Document status:** Working draft, not implemented
+**Document status:** Working draft. The compiler checks it; nothing runs it yet.
 **Specification version:** 0.1
 
 ## 1. Scope
@@ -152,7 +152,7 @@ warn when an arithmetic result is widened.
 
 | Event | Result |
 |---|---|
-| Integer overflow | Wraps, and the runtime records a recoverable fault |
+| Integer overflow | Set for the project (`project-settings.md` §3). The default is to wrap and record a recoverable fault. |
 | Integer division or `MOD` by zero | Runtime fault (`execution-model.md` §16) |
 | `REAL` overflow or division by zero | IEEE 754 infinity or NaN, and a recoverable fault |
 
@@ -169,9 +169,11 @@ These may be called from any expression, and are shared with
 | Real math | `SQRT`, `LN`, `LOG`, `EXP`, `EXPT`, `SIN`, `COS`, `TAN`, `ASIN`, `ACOS`, `ATAN` |
 
 * `REAL` to integer conversion rounds to the nearest whole number, and exact halves go
-  to the even neighbor. `TRUNC` drops the fraction.
+  to the even neighbor. `TRUNC` drops the fraction and gives a `DINT`.
+* `MIN` and `MAX` take two or more values.
 * A value outside the range of the destination is treated as an integer overflow.
 * The order of `SEL` follows IEC: the value for FALSE comes first.
+* The functions that ST writes as operators, such as `ADD` and `GT`, exist only in FBD.
 
 ## 8. Draft Grammar
 
@@ -204,11 +206,16 @@ unary      = [ "-" | "NOT" ] primary ;
 primary    = literal | function "(" expr { "," expr } ")" | ref | "(" expr ")" ;
 ```
 
-## 9. Decisions to Review
+## 9. Decisions
 
-1. **Overflow (§6.1).** Draft: wrap and record a fault, so the machine keeps running
-   and the fault can be seen. The alternatives are to stop, or to hold at the limit.
-2. **Stopping early in `AND` and `OR` (§5.1).** Draft: yes, so guards are safe.
-3. **`WHILE` and `REPEAT` (§4).** Draft: allowed, and the task watchdog catches a loop
+Decided:
+
+* Overflow is a project setting (§6.1).
+
+Still to review:
+
+1. **Stopping early in `AND` and `OR` (§5.1).** Draft: yes, so guards are safe.
+2. **`WHILE` and `REPEAT` (§4).** Draft: allowed, and the task watchdog catches a loop
    that never ends. The alternative is to allow only `FOR`, whose length is known.
-4. **`RETURN`.** Left out. It could mean leave this body or leave the whole Program.
+3. **`RETURN`.** Left out. It could mean leave this body or leave the whole Program. The
+   word is reserved, so that it can be added later.
