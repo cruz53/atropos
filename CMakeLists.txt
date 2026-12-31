@@ -28,11 +28,14 @@ add_library(atropos_frontend STATIC
   compiler/src/diagnostic.cpp
   compiler/src/frontend.cpp
   compiler/src/functions.cpp
+  compiler/src/hardware.cpp
+  compiler/src/hardware_parser.cpp
   compiler/src/lexer.cpp
   compiler/src/parser.cpp
   compiler/src/parser_fbd.cpp
   compiler/src/parser_sfc.cpp
   compiler/src/parser_st.cpp
+  compiler/src/project.cpp
   compiler/src/semantics.cpp
   compiler/src/settings.cpp
   compiler/src/symbols.cpp
@@ -47,6 +50,7 @@ add_library(atropos_view STATIC
   view/src/draw_fbd.cpp
   view/src/draw_ladder.cpp
   view/src/draw_sfc.cpp
+  view/src/drop.cpp
   view/src/layout.cpp
   view/src/picture.cpp
 )

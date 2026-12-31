@@ -15,6 +15,7 @@ enum class TokenKind {
     Identifier,
     Number,
     Time,
+    String,  // 'text', on one line. The quotes are part of the token.
     // Keywords
     KwProgram,
     KwEndProgram,
@@ -55,7 +56,7 @@ struct Token {
     SourcePos pos;     // First character.
     SourcePos end;     // Just past the last character.
     std::int64_t nanoseconds = 0;  // Value of a Time token.
-    bool valid = true;  // False for a malformed number or time, already reported.
+    bool valid = true;  // False for a malformed literal, already reported.
 };
 
 // How to describe a token in a message, e.g. "';'" or "'Motor'".
@@ -78,6 +79,7 @@ private:
     std::string takeWord();
     void lexNumber(Token& token);
     void lexTime(Token& token);
+    void lexString(Token& token);
 
     std::string_view source_;
     Diagnostics& diagnostics_;

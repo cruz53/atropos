@@ -4,6 +4,10 @@
 #include <wx/dcgraph.h>
 #include <wx/tooltip.h>
 
+#include <cstdlib>
+#include <utility>
+
+#include "command_drop.h"
 #include "theme.h"
 
 using atropos::Command;
@@ -15,12 +19,26 @@ CommandPane::CommandPane(wxWindow* parent) : wxScrolledCanvas(parent, wxID_ANY) 
     wxToolTip::SetAutoPop(30000);  // Long enough to read. Windows allows about 32 seconds.
 
     Bind(wxEVT_PAINT, &CommandPane::onPaint, this);
-    Bind(wxEVT_MOTION, [this](wxMouseEvent& event) { setHovered(rowAt(event.GetPosition())); });
+    Bind(wxEVT_MOTION, [this](wxMouseEvent& event) {
+        const wxPoint moved = event.GetPosition() - pressed_;
+        if (held_ != nullptr && event.LeftIsDown() &&
+            std::abs(moved.x) + std::abs(moved.y) > FromDIP(6)) {
+            const Command& command = *std::exchange(held_, nullptr);
+            setHovered(-1);  // The tooltip would be in the way.
+            dragCommand(this, command);
+            return;
+        }
+        setHovered(rowAt(event.GetPosition()));
+    });
+    Bind(wxEVT_LEFT_UP, [this](wxMouseEvent&) { held_ = nullptr; });
     Bind(wxEVT_LEAVE_WINDOW, [this](wxMouseEvent&) { setHovered(-1); });
     Bind(wxEVT_LEFT_DOWN, [this](wxMouseEvent& event) {
         const int index = rowAt(event.GetPosition());
+        held_ = nullptr;
         if (index < 0) return;
         const Row row = rows_[static_cast<std::size_t>(index)];
+        pressed_ = event.GetPosition();
+        held_ = row.command;
         if (row.kind != Row::Kind::Group) return;
         if (closedGroups_.erase(row.key) == 0) closedGroups_.insert(row.key);
         rebuild();
@@ -75,7 +93,7 @@ void CommandPane::setHovered(int row) {
     if (command == nullptr) {
         UnsetToolTip();
     } else {
-        SetToolTip(wxString::FromUTF8(command->tooltip().c_str()) + "\n\nDouble-click to insert.");
+        SetToolTip(wxString::FromUTF8(command->tooltip().c_str()) + "\n\nDrag it to where it goes, or double-click to insert it.");
     }
     Refresh();
 }

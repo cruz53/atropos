@@ -1,6 +1,6 @@
-# 0020: Hardware and I/O are described in a controller file
+# 0020: Hardware and I/O are described in a hardware file
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-30
 **Specified in:** `spec/hardware.md`
 
@@ -12,13 +12,16 @@ to one panel, and addresses mean something different for each vendor.
 
 ## Decision
 
-Programs contain no addresses. A controller file names the hardware, says which Programs
-run and how often, and assigns each input and output to a variable. IO-Link devices are
-reached through an external master.
+Programs contain no addresses. A text file with the extension `.hardware` names the
+controller, sets up its network, modules, and devices, says which Programs run and how
+often, and links each input and output to a variable.
+
+Inputs of a device that fails keep their last value, and every device has status bits. The
+application writes a starting file for each controller, with its I/O links as comments.
 
 ## Consequences
 
 - One Program runs on every target, including a simulator.
 - The wiring is in one place and can be reviewed against the electrical drawings.
 - Adding an input means changing two files: a declaration and an assignment.
-- Atropos needs no IO-Link master software and none of its licenses.
+- A kept value looks like a good one, so Programs have to check the status bits.

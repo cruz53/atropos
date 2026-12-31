@@ -31,4 +31,11 @@ void check(const SourceFile& file, Diagnostics& diagnostics) {
     }
 }
 
+std::set<std::string> writtenVariables(const Program& program) {
+    Diagnostics unused;  // Reported when the Program itself is checked.
+    Semantics semantics(program, unused);
+    for (const Body& body : program.bodies) std::visit(BodyChecker{semantics}, body);
+    return semantics.written;
+}
+
 }  // namespace atropos

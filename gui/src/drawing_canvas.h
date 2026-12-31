@@ -10,6 +10,7 @@
 
 #include "ast.h"
 #include "commands.h"
+#include "drop.h"
 #include "picture.h"
 #include "shape_painter.h"
 
@@ -29,6 +30,10 @@ public:
 
     const atropos::Layout& layout() const { return layout_; }
     void setLayout(atropos::Layout layout);
+
+    // Shows where a dragged command would go. Returns what dropping it there does.
+    atropos::Drop dragOver(const wxPoint& window, const atropos::Command& command);
+    void endDrag();
 
     // Called with a position in the source when that part of the drawing is clicked.
     std::function<void(atropos::SourcePos)> onClicked;
@@ -67,6 +72,7 @@ private:
     int selected_ = -1;  // Index into picture_.spots, or -1.
     int selectedLine_ = 0;
     Drag drag_;
+    wxRect dropMark_;  // Where a command would go, in drawing units. Empty if nowhere.
     const atropos::Command* explained_ = nullptr;  // What the tooltip is about.
     ShapePainter painter_;
 };

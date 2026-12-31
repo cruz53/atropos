@@ -1,0 +1,54 @@
+// Mistakes in the I/O.
+
+HARDWARE Wrong : ARDUINO_OPTA
+
+    TASK MainTask
+        EVERY := T#10ms;
+        RUN Tank;
+        RUN Conveyor;
+        RUN Tank;                                   //! ATP0716
+        RUN Missing;                                //! ATP0711
+    END_TASK
+
+    DEVICE Remote : MODBUS_TCP
+        ADDRESS := '10.0.0.5';
+        EVERY   := T#20ms;
+        TIMEOUT := T#200ms;
+        IN  Weight : INT AT INPUT_REGISTER 10;
+        OUT Speed  : INT AT HOLDING_REGISTER 4;
+        IN  Broken : REAL AT COIL 1;                //! ATP0710
+    END_DEVICE
+
+    IO Tank
+        Missing  <- Local.I1;                       //! ATP0712
+        StartPB  <- Local.I9;                       //! ATP0707
+        EStopOK  <- I2;                             //! ATP0707
+        Spare    <- Local.Q1;                       //! ATP0708
+        FillValve -> Local.I1;                      //! ATP0708
+        RemoteOK <- Remot.OK;                       //! ATP0707
+        ValveOpen <- Remote.Wieght;                 //! ATP0707
+        Level    <- Remote.Broken;
+        FillValve -> Local.Q1;
+        Drain     -> Local.Q1;                      //! ATP0709
+        FillValve <- Local.I3;                      //! ATP0714
+        Unwritten -> Local.Q2;                      //! ATP0715
+        ValveOpen <- Local.I2;
+        ValveOpen <- Local.I4;                      //! ATP0709
+        Pressure <- Remote.OK;                      //! ATP0710
+        Count    <- Local.I5;                       //! ATP0710
+        Weight   <- !Remote.Weight;                 //! ATP0710
+        RemoteOK <- Local.I6 SCALE 0..1 TO 0..2;    //! ATP0710
+        Raw      -> Remote.Speed ELSE FALSE;        //! ATP0404
+        SpeedRef -> Local.Q3;                       //! ATP0710
+        Delay    <- Local.I7 ELSE Spare;            //! ATP0710
+        Timer1   <- Local.I8;                       //! ATP0712
+        Total    -> Remote.Speed;                   //! ATP0709 ATP0710
+        Spare       Local.I8;                       //! ATP0701
+        Spare    <- Local.I8                        //! ATP0701
+        Drain    -> Local.Q4;
+    END_IO
+
+    IO Nothing                                      //! ATP0711
+    END_IO
+
+END_HARDWARE

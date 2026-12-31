@@ -73,12 +73,26 @@ struct Spot {
     int originY = 0;
 };
 
+// One element in the condition of a rung, for dropping something beside it.
+struct Slot {
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+    SourcePos pos;
+    SourcePos end;
+    // True if it is a branch by itself, as B is in A | B. Because operators are read from
+    // left to right, B & C has to go in parentheses there.
+    bool isBranch = false;
+};
+
 struct Picture {
     int width = 0;
     int height = 0;
     std::vector<Shape> headings;     // Program, body, and action names.
     std::vector<PictureItem> items;  // Top to bottom.
     std::vector<Spot> spots;
+    std::vector<Slot> slots;
 
     bool isEmpty() const { return items.empty(); }
 };

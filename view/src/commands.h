@@ -16,6 +16,7 @@ enum class CommandSet {
     StructuredText,
     FunctionBlockDiagram,
     SequentialFunctionChart,
+    Hardware,
 };
 
 struct Command {
@@ -42,6 +43,7 @@ struct Command {
     std::string insert;
     std::vector<Shape> icon;  // Fits in kIconWidth by kIconHeight.
     CommandSet set = CommandSet::Structure;
+    std::string within;  // In a hardware file: the section it belongs in, such as "IO".
 
     bool hasOwnLine() const { return place <= Place::Statement; }
     std::string insertText() const;  // Without the backticks.

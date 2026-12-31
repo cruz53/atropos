@@ -350,7 +350,11 @@ void Parser::parseRung(Rung& rung) {
 std::unique_ptr<Expression> Parser::parseContactExpression() {
     nestingDepth_ = 0;
     elementCount_ = 0;
-    return parseExpression();
+    const SourcePos start = current_.pos;
+    std::unique_ptr<Expression> condition = parseExpression();
+    condition->pos = start;
+    condition->end = previousEnd_;
+    return condition;
 }
 
 // Power-flow binding (spec/ladder.md 4.1): there is no operator precedence.
@@ -380,7 +384,12 @@ std::unique_ptr<Expression> Parser::parseTerm() {
             fail(current_.pos, "ATP0209",
                  "rung has more than " + std::to_string(kMaxElements) + " elements");
         }
-        return at(TokenKind::Bang) ? parseNegatedContact() : parseContactOrElement();
+        const SourcePos start = current_.pos;
+        std::unique_ptr<Expression> element =
+            at(TokenKind::Bang) ? parseNegatedContact() : parseContactOrElement();
+        element->pos = start;
+        element->end = previousEnd_;
+        return element;
     }
 
     const SourcePos open = current_.pos;

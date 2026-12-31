@@ -188,6 +188,25 @@ void DrawingCanvas::onWheel(wxMouseEvent& event) {
     }
 }
 
+atropos::Drop DrawingCanvas::dragOver(const wxPoint& window, const atropos::Command& command) {
+    const wxPoint point = toDrawing(window);
+    const atropos::Drop drop =
+        atropos::dropOnPicture(file_, picture_, point.x, point.y, command);
+    const wxRect mark = drop.kind == atropos::Drop::Kind::Refused
+                            ? wxRect()
+                            : wxRect(drop.x, drop.y, drop.width, drop.height);
+    if (mark != dropMark_) {
+        dropMark_ = mark;
+        Refresh();
+    }
+    return drop;
+}
+
+void DrawingCanvas::endDrag() {
+    dropMark_ = wxRect();
+    Refresh();
+}
+
 void DrawingCanvas::onPaint(wxPaintEvent&) {
     wxAutoBufferedPaintDC paint(this);
     paint.SetBackground(wxBrush(theme::background()));
@@ -212,5 +231,11 @@ void DrawingCanvas::onPaint(wxPaintEvent&) {
     for (const auto& item : picture_.items) {
         if (item.top > viewBottom || item.top + item.height < viewTop) continue;
         for (const Shape& shape : item.shapes) painter_.draw(dc, shape);
+    }
+    if (!dropMark_.IsEmpty()) {
+        dc.SetPen(wxPen(theme::keyword(), 2));
+        dc.SetBrush(*wxTRANSPARENT_BRUSH);
+        if (dropMark_.width <= 8) dc.SetBrush(wxBrush(theme::keyword()));  // Beside something.
+        dc.DrawRectangle(dropMark_);
     }
 }

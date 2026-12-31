@@ -27,6 +27,8 @@ private:
     Document* documentAt(std::size_t index) const;
     Document* addDocument();
     void newFile(const std::string& text);
+    void newHardware(const atropos::HardwareTarget& target);
+    atropos::ProjectPrograms readPrograms(const wxString& folder) const;
     void chooseFiles();
     void saveAll();
     bool closeAll();  // False if the user wants to keep something open.

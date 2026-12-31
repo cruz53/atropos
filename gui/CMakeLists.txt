@@ -1,6 +1,7 @@
 include(wxwidgets.cmake)
 
 add_executable(atropos WIN32
+  src/command_drop.cpp
   src/command_pane.cpp
   src/document.cpp
   src/drawing_canvas.cpp

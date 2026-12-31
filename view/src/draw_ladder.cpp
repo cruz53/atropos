@@ -20,7 +20,18 @@ struct Piece {
     int above = 0;  // Space needed above the wire.
     int below = 0;  // Space needed below the wire.
     std::vector<Shape> shapes;
+    std::vector<Slot> slots;
 };
+
+// Adds a piece to a list of shapes and slots, moved by (dx, dy).
+void place(std::vector<Shape>& shapes, std::vector<Slot>& slots, Piece&& piece, int dx, int dy) {
+    append(shapes, std::move(piece.shapes), dx, dy);
+    for (Slot slot : piece.slots) {
+        slot.x += dx;
+        slot.y += dy;
+        slots.push_back(slot);
+    }
+}
 
 class Drawer {
 public:
@@ -28,6 +39,18 @@ public:
 
     Piece draw(const Expression& expression) const {
         if (const auto* chain = std::get_if<Chain>(&expression.node)) return drawChain(*chain);
+        Piece piece = drawElement(expression);
+        Slot slot;
+        slot.y = -piece.above;
+        slot.width = piece.width;
+        slot.height = piece.above + piece.below;
+        slot.pos = expression.pos;
+        slot.end = expression.end;
+        piece.slots.push_back(slot);
+        return piece;
+    }
+
+    Piece drawElement(const Expression& expression) const {
         if (const auto* contact = std::get_if<Contact>(&expression.node)) {
             return drawSymbol(contact->normallyClosed ? Shape::Kind::ClosedContact
                                                       : Shape::Kind::OpenContact,
@@ -64,10 +87,13 @@ private:
         for (std::size_t i = 0; i < chain.links.size();) {
             if (chain.links[i].kind == Link::Kind::Series) {
                 Piece next = draw(*chain.links[i].term);
-                append(soFar.shapes, std::move(next.shapes), soFar.width, 0);
-                soFar.width += next.width;
-                soFar.above = std::max(soFar.above, next.above);
-                soFar.below = std::max(soFar.below, next.below);
+                const int nextWidth = next.width;
+                const int nextAbove = next.above;
+                const int nextBelow = next.below;
+                place(soFar.shapes, soFar.slots, std::move(next), soFar.width, 0);
+                soFar.width += nextWidth;
+                soFar.above = std::max(soFar.above, nextAbove);
+                soFar.below = std::max(soFar.below, nextBelow);
                 ++i;
                 continue;
             }
@@ -75,7 +101,11 @@ private:
             std::vector<Piece> branches;
             branches.push_back(std::move(soFar));
             while (i < chain.links.size() && chain.links[i].kind == Link::Kind::Parallel) {
-                branches.push_back(draw(*chain.links[i].term));
+                const Expression& term = *chain.links[i].term;
+                branches.push_back(draw(term));
+                if (!std::holds_alternative<Chain>(term.node)) {
+                    branches.back().slots.front().isBranch = true;
+                }
                 ++i;
             }
             soFar = stackBranches(std::move(branches));
@@ -95,7 +125,7 @@ private:
             if (i > 0) y += branches[i - 1].below + kBranchGap + branch.above;
             result.shapes.push_back(wire(0, y, kJunction, y));
             result.shapes.push_back(wire(kJunction + branch.width, y, result.width, y));
-            append(result.shapes, std::move(branch.shapes), kJunction, y);
+            place(result.shapes, result.slots, std::move(branch), kJunction, y);
         }
         result.below = y + branches.back().below;
         result.shapes.push_back(wire(0, 0, 0, y));
@@ -222,7 +252,7 @@ Drawn drawRung(const Rung& rung, const MeasureText& measure, int pictureWidth) {
         const int axis =
             contentTop + std::max(pieces.condition.above, pieces.targets.front().above);
         int bottom = axis + pieces.condition.below;
-        append(shapes, std::move(pieces.condition.shapes), left, axis);
+        place(shapes, drawn.slots, std::move(pieces.condition), left, axis);
 
         // Targets end at the right rail. If there are several, they hang from one
         // vertical wire.

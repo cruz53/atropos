@@ -104,6 +104,7 @@ bool parseDuration(std::string_view text, std::int64_t& result) {
 
 std::string describe(const Token& token) {
     if (token.kind == TokenKind::EndOfFile) return "end of file";
+    if (token.kind == TokenKind::String) return token.text;  // It has quotes already.
     return "'" + token.text + "'";
 }
 
@@ -216,6 +217,22 @@ void Lexer::lexTime(Token& token) {
     }
 }
 
+void Lexer::lexString(Token& token) {
+    token.kind = TokenKind::String;
+    do {
+        token.text += peek();
+        advance();
+    } while (!atEnd() && peek() != '\'' && peek() != '\n' && peek() != '\r');
+    if (peek() == '\'') {
+        token.text += peek();
+        advance();
+        return;
+    }
+    token.valid = false;
+    token.text += '\'';
+    diagnostics_.error(token.pos, "ATP0105", "text is never closed; expected \"'\"");
+}
+
 Token Lexer::next() {
     for (;;) {
         skipSpaceAndComments();
@@ -229,6 +246,8 @@ Token Lexer::next() {
         const char c = peek();
         if ((c == 'T' || c == 't') && peek(1) == '#') {
             lexTime(token);
+        } else if (c == '\'') {
+            lexString(token);
         } else if (isWordStart(c)) {
             token.text = takeWord();
             const auto keyword = keywords().find(toUpper(token.text));

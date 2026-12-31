@@ -1,0 +1,65 @@
+// Mistakes in the settings.
+
+HARDWARE Wrong : ARDUINO_UNO_Q
+
+    TASK MainTask
+        EVERY := 10;                                //! ATP0704
+        EVRY := T#10ms;                             //! ATP0703
+        RUN Tank;
+        RUN Conveyor;
+    END_TASK
+
+    TASK Second                                     //! ATP0705 ATP0716
+    END_TASK
+
+    ETHERNET Lan                                    //! ATP0705
+        ADDRESS := '192.168.1.300';                 //! ATP0704
+        GATEWAY := '192.168.1';                     //! ATP0704
+    END_ETHERNET
+
+    ETHERNET Both                                   //! ATP0705
+        DHCP := TRUE;
+        ADDRESS := '192.168.1.30';
+    END_ETHERNET
+
+    ETHERNET Lan                                    //! ATP0301
+        DHCP := TRUE;
+        DHCP := FALSE;                              //! ATP0703
+    END_ETHERNET
+
+    SERIAL Rs485
+        BAUD := 9600.5;                             //! ATP0704
+        PARITY := MAYBE;                            //! ATP0704
+    END_SERIAL
+
+    MODULE Extra : DIGITAL_IN                       //! ATP0702
+        SLOT := 1;
+        CHANNELS := 99;                             //! ATP0704
+    END_MODULE
+
+    DEVICE Local : MODBUS_TCP                       //! ATP0703
+        ADDRESS := 'not an address!';               //! ATP0704
+        EVERY   := T#0s;                            //! ATP0704
+        TIMEOUT := T#1s;
+        OUT A : BOOL AT COIL 5;
+        OUT B : BOOL AT COIL 5;                     //! ATP0706
+        OUT A : BOOL AT COIL 6;                     //! ATP0301
+        OUT C : DINT AT HOLDING_REGISTER 10;
+        OUT D : INT  AT HOLDING_REGISTER 11;        //! ATP0706
+        OUT E : INT  AT INPUT_REGISTER 1;           //! ATP0708
+        IN  F : INT  AT COIL_REGISTER 1;            //! ATP0704
+        IN  G : LINT AT INPUT_REGISTER 1;           //! ATP0710
+        IN  H : REAL AT INPUT_REGISTER 65535;       //! ATP0704
+        IN  OK : BOOL AT COIL 1;                    //! ATP0703
+    END_DEVICE
+
+    DEVICE Drive : MODBUS_RTU                       //! ATP0705
+        PORT := Rs422;                              //! ATP0704
+        UNIT := 0;                                  //! ATP0704
+        EVERY := T#1s;
+    END_DEVICE
+
+    DEVICE Sensor : IO_LINK                         //! ATP0702
+    END_DEVICE
+
+END_HARDWARE

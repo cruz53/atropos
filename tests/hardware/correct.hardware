@@ -1,0 +1,78 @@
+// Everything in here is correct (spec/hardware.md).
+
+HARDWARE Filler : ARDUINO_OPTA
+
+    TASK MainTask
+        EVERY    := T#10ms;
+        WATCHDOG := T#50ms;
+        RUN Tank;
+        RUN Conveyor;
+    END_TASK
+
+    ETHERNET Lan
+        ADDRESS := '192.168.1.10';
+        SUBNET  := '255.255.255.0';
+        GATEWAY := '192.168.1.1';
+    END_ETHERNET
+
+    ETHERNET Office
+        DHCP := TRUE;
+    END_ETHERNET
+
+    SERIAL Rs485
+        BAUD := 19200;
+        PARITY := EVEN;
+        STOP_BITS := 1;
+    END_SERIAL
+
+    MODULE Expansion : ANALOG_OUT
+        SLOT := 1;
+        CHANNELS := 2;
+        RANGE := MA_4_20;
+        PART := 'any text';
+    END_MODULE
+
+    DEVICE Remote : MODBUS_TCP
+        ADDRESS := '192.168.1.20';
+        EVERY   := T#20ms;
+        TIMEOUT := T#200ms;
+        IN  ValveOpen : BOOL  AT DISCRETE_INPUT 0;
+        IN  Weight    : INT   AT INPUT_REGISTER 10;
+        IN  Counter   : DINT  AT HOLDING_REGISTER 12;
+        OUT Valve     : BOOL  AT COIL 0;
+        OUT Speed     : INT   AT HOLDING_REGISTER 4;
+        OUT Total     : DINT  AT HOLDING_REGISTER 65534;
+    END_DEVICE
+
+    DEVICE Drive : MODBUS_RTU
+        PORT    := Rs485;
+        UNIT    := 3;
+        EVERY   := T#50ms;
+        TIMEOUT := T#500ms;
+        WORD_ORDER := LOW_FIRST;
+        IN Actual : INT AT INPUT_REGISTER 0;
+    END_DEVICE
+
+    IO Tank
+        StartPB   <- Local.I1;
+        EStopOK   <- !Local.I2 ELSE FALSE;
+        Pressure  <- Local.I3 SCALE 0.0..10.0 TO 0.0..250.0;
+        Count     <- Local.I4 SCALE 0.0..10.0 TO 0..1000;
+        Level     <- Drive.Actual ELSE -1.5;
+        Weight    <- Remote.Weight;
+        ValveOpen <- Remote.ValveOpen;
+        RemoteOK  <- Remote.OK;
+        Spare     <- Drive.NO_REPLY;
+        FillValve -> Local.Q1;
+        Drain     -> !Remote.Valve ELSE TRUE;
+        SpeedRef  -> Remote.Speed SCALE 0.0..60.0 TO 0..27648;
+        SpeedRef  -> Expansion.AQ1 SCALE 0.0..60.0 TO 4.0..20.0 ELSE 4.0;
+        Total     -> Remote.Total;
+    END_IO
+
+    IO Conveyor
+        Run   <- Local.I1;          // One input can feed several variables.
+        Motor -> Local.Q2;
+    END_IO
+
+END_HARDWARE

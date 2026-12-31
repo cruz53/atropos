@@ -35,7 +35,9 @@ Document::Document(wxWindow* parent, int textSize, Events events)
 
     canvas_->onClicked = [this](atropos::SourcePos pos) { editor_->jumpTo(pos); };
     canvas_->onLayoutChanged = [this] { saveLayout(); };
-    editor_->commandSetAt = [this](int line) { return commandSetAt(canvas_->file(), line); };
+    editor_->commandSetAt = [this](int line) {
+        return isHardware_ ? atropos::CommandSet::Hardware : commandSetAt(canvas_->file(), line);
+    };
 
     refreshTimer_.SetOwner(this);
     Bind(wxEVT_TIMER, [this](wxTimerEvent&) { analyze(); });
@@ -64,7 +66,17 @@ void Document::complain(const wxString& message) {
 // File
 
 wxString Document::name() const {
-    return path_.empty() ? wxString("Untitled") : wxFileName(path_).GetFullName();
+    if (path_.empty()) return isHardware_ ? "Untitled hardware" : "Untitled";
+    return wxFileName(path_).GetFullName();
+}
+
+wxString Document::folder() const {
+    return path_.empty() ? hardwareFolder_ : wxFileName(path_).GetPath();
+}
+
+void Document::setHardware(bool isHardware) {
+    if (isHardware && !isHardware_) editor_->useHardwareWords();
+    isHardware_ = isHardware;
 }
 
 void Document::load(const wxString& path, const std::string& text) {
@@ -85,12 +97,19 @@ bool Document::open(const wxString& path) {
         complain("Could not open\n" + path + "\n\nbecause " + problem + ".");
         return false;
     }
+    setHardware(atropos::isHardwareFile(path.utf8_string()));
     load(path, text);
     events_.log("Opened " + path);
     return true;
 }
 
 void Document::startNew(const std::string& text) { load("", text); }
+
+void Document::startHardware(const std::string& text, const wxString& folder) {
+    setHardware(true);
+    hardwareFolder_ = folder;
+    load("", text);
+}
 
 bool Document::save() {
     if (path_.empty()) return saveAs();
@@ -115,14 +134,21 @@ bool Document::save() {
 }
 
 bool Document::saveAs() {
-    wxFileDialog dialog(this, "Save As", "", path_.empty() ? wxString("untitled.atp") : name(),
-                        "Atropos source (*.atp)|*.atp|All files|*",
+    const wxString extension =
+        isHardware_ ? wxString(std::string(atropos::kHardwareExtension)) : wxString("atp");
+    wxFileDialog dialog(this, "Save As", folder(),
+                        !path_.empty() ? name() : (isHardware_ ? "Machine." : "untitled.") + extension,
+                        (isHardware_ ? "Hardware file" : "Atropos source") + wxString(" (*.") +
+                            extension + ")|*." + extension,
                         wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
     if (dialog.ShowModal() != wxID_OK) return false;
     const wxString previousPath = path_;
     const std::time_t previousTime = fileTime_;
     wxFileName chosen(dialog.GetPath());
-    if (!chosen.HasExt()) chosen.SetExt("atp");
+    // The kind of file is known by its extension.
+    if (!chosen.GetExt().IsSameAs(extension, false)) {
+        chosen.SetFullName(chosen.GetFullName() + "." + extension);
+    }
     path_ = chosen.GetFullPath();
     fileTime_ = 0;  // The dialog already asked about replacing an existing file.
     if (!save()) {
@@ -131,6 +157,7 @@ bool Document::saveAs() {
         return false;
     }
     saveLayout();  // Boxes stay where they were put.
+    if (isHardware_) analyze();  // It may have other programs beside it now.
     return true;
 }
 
@@ -174,7 +201,14 @@ void Document::checkForOutsideChange() {
 void Document::analyze() {
     refreshTimer_.Stop();
     atropos::Diagnostics diagnostics;
-    atropos::SourceFile file = atropos::analyze(editor_->source(), diagnostics);
+    atropos::SourceFile file;
+    if (isHardware_) {
+        atropos::ProjectPrograms project = events_.readPrograms(folder());
+        atropos::analyzeHardware(editor_->source(), &project.programs, diagnostics);
+        programProblems_ = std::move(project.problems);
+    } else {
+        file = atropos::analyze(editor_->source(), diagnostics);
+    }
     diagnostics_ = diagnostics.sorted();
     errors_ = diagnostics.errorCount();
     warnings_ = diagnostics.warningCount();
@@ -188,7 +222,7 @@ void Document::analyze() {
             (std::holds_alternative<atropos::StBody>(body) ? hasText : hasDrawing) = true;
         }
     }
-    if (hasDrawing || hasText) showDrawing(hasDrawing);
+    if (hasDrawing || hasText || isHardware_) showDrawing(hasDrawing);
 
     canvas_->show(std::move(file));
     editor_->showDiagnostics(diagnostics_);
@@ -215,7 +249,39 @@ void Document::showDrawing(bool isShown) {
     }
 }
 
+void Document::refreshNow() {
+    if (refreshTimer_.IsRunning()) analyze();
+}
+
+void Document::insert(const atropos::Command& command) {
+    refreshNow();
+    if (command.place == atropos::Command::Place::ChartHeading) {
+        const atropos::Drop drop =
+            atropos::placeChartHeading(canvas_->file(), editor_->caretLine(), command);
+        if (drop.kind == atropos::Drop::Kind::Refused) events_.hint(drop.reason);
+        else editor_->apply(drop, command);
+    } else if (!editor_->insert(command)) {
+        events_.hint("First click where it should go: inside " +
+                     wxString::FromUTF8(titleOf(command.set).c_str()) + " logic.");
+    }
+}
+
+void Document::dropOnText(const wxPoint& window, const atropos::Command& command) {
+    editor_->endDrag();
+    editor_->GotoPos(editor_->PositionFromPoint(window));
+    insert(command);
+}
+
+void Document::dropOnDrawing(const wxPoint& window, const atropos::Command& command) {
+    refreshNow();
+    const atropos::Drop drop = canvas_->dragOver(window, command);
+    canvas_->endDrag();
+    if (drop.kind == atropos::Drop::Kind::Refused) events_.hint(drop.reason);
+    else editor_->apply(drop, command);
+}
+
 std::vector<atropos::CommandSet> Document::commandSets() const {
+    if (isHardware_) return {atropos::CommandSet::Hardware};
     constexpr auto structure = atropos::CommandSet::Structure;
     const atropos::SourceFile& file = canvas_->file();
     const atropos::CommandSet here = commandSetAt(file, editor_->caretLine());

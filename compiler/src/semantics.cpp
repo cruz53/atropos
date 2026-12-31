@@ -84,7 +84,10 @@ bool Semantics::requireWritable(const Reference& variable) {
                           "'" + base + "' is a wire, which has one source and cannot be written");
         return false;
     }
-    if (type.isElementary() && base == variable.name) return true;
+    if (type.isElementary() && base == variable.name) {
+        written.insert(toUpper(base));
+        return true;
+    }
     const Type baseType = symbols.resolve(Reference{base, variable.pos});
     diagnostics.error(variable.pos, "ATP0408",
                       baseType.isStep()

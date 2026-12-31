@@ -1,0 +1,11 @@
+PROGRAM Conveyor
+
+VAR
+    Run, Motor : BOOL;
+END_VAR
+
+LADDER Logic
+    RUNG Go Run -> Motor;
+END_LADDER
+
+END_PROGRAM

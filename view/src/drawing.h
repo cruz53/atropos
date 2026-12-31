@@ -46,6 +46,7 @@ std::string toText(const Expression& expression);  // As it would be written.
 struct Drawn {
     PictureItem item;
     std::vector<Spot> spots;
+    std::vector<Slot> slots;
     int width = 0;  // How wide the picture has to be for it to fit.
 };
 

@@ -1,0 +1,25 @@
+// The programs that the hardware files in this folder are checked against.
+
+PROGRAM Tank
+
+VAR
+    StartPB, EStopOK, RemoteOK, ValveOpen, Spare : BOOL;
+    FillValve, Drain, Unwritten : BOOL;
+    Pressure, Level, SpeedRef : REAL;
+    Count, Raw, Weight : INT;
+    Total : DINT;
+    Delay : TIME := T#2s;
+    Timer1 : TON;
+END_VAR
+
+LADDER Logic
+    RUNG Fill    StartPB & EStopOK & RemoteOK & !ValveOpen -> FillValve -> Drain;
+    RUNG Wait    Spare & Timer1:TON(PT := Delay) & Unwritten -> MOVE(Weight, Raw);
+END_LADDER
+
+ST Math
+    SpeedRef := Pressure + Level;
+    Total := Count;
+END_ST
+
+END_PROGRAM

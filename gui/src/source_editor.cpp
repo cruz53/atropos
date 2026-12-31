@@ -21,6 +21,12 @@ const char* const kStandardNames =
     " bool sint int dint lint usint uint udint ulint real lreal time"
     " ton tof tp ctu ctd ctud r_trig f_trig sr rs move gt ge eq le lt ne";
 
+const char* const kHardwareWords =
+    "hardware end_hardware task end_task run ethernet end_ethernet serial end_serial module "
+    "end_module device end_device io end_io in out at scale to else true false local "
+    "bool int dint uint udint real modbus_tcp modbus_rtu digital_in digital_out analog_in "
+    "analog_out coil discrete_input input_register holding_register";
+
 }  // namespace
 
 SourceEditor::SourceEditor(wxWindow* parent, int textSize) : wxStyledTextCtrl(parent, wxID_ANY) {
@@ -94,6 +100,11 @@ void SourceEditor::setTextSize(int points) {
     updateLineNumberWidth();
 }
 
+void SourceEditor::useHardwareWords() {
+    SetKeyWords(0, kHardwareWords);
+    StyleSetForeground(wxSTC_PAS_STRING, theme::number());
+}
+
 void SourceEditor::updateLineNumberWidth() {
     const int digits = std::max<int>(3, static_cast<int>(std::to_string(GetLineCount()).size()));
     const int width = TextWidth(wxSTC_STYLE_LINENUMBER, wxString('9', digits + 1));
@@ -165,47 +176,89 @@ void SourceEditor::explain(int position) {
 }
 
 bool SourceEditor::insert(const atropos::Command& command) {
-    if (!command.hasOwnLine() && !atropos::belongsAt(source(), caretLine(), command)) return false;
-    CallTipCancel();
-    BeginUndoAction();
-    int start = 0;
-    int length = 0;
     if (command.hasOwnLine()) {
-        const atropos::Insertion insertion =
-            atropos::placeCommand(source(), caretLine(), command);
-        wxString text = wxString::FromUTF8(insertion.text.c_str());
-        if (GetEOLMode() == wxSTC_EOL_CRLF) text.Replace("\n", "\r\n");
-        const wxString lineEnd = GetEOLMode() == wxSTC_EOL_CRLF ? "\r\n" : "\n";
-        const int first = insertion.afterLine;  // From 0, as the editor counts.
-        if (insertion.replacesNext) {
-            SetTargetRange(PositionFromLine(first), GetLineEndPosition(first));
-            ReplaceTarget(text);
-        } else if (first < GetLineCount()) {
-            InsertText(PositionFromLine(first), text + lineEnd);
-        } else {
-            InsertText(GetLength(), lineEnd + text);
-        }
-        start = PositionFromLine(first + insertion.selectLine) + insertion.selectColumn;
-        length = insertion.selectLength;
+        insertLines(command, caretLine());
+        return true;
+    }
+    if (!atropos::belongsAt(source(), caretLine(), command)) return false;
+    BeginUndoAction();
+    std::string text = command.insert;
+    ReplaceSelection("");
+    const int position = GetCurrentPos();
+    const int before = position > 0 ? GetCharAt(position - 1) : ' ';
+    const int after = position < GetLength() ? GetCharAt(position) : ' ';
+    if (!wxIsspace(before) && before != '(') text = " " + text;
+    if (!wxIsspace(after) && after != ')' && after != ';' && after != ',') text += " ";
+    int length = 0;
+    const int start = insertWithBlank(position, text, length);
+    EndUndoAction();
+    finishInsert(start, length);
+    return true;
+}
+
+void SourceEditor::insertLines(const atropos::Command& command, int line) {
+    const atropos::Insertion insertion = atropos::placeCommand(source(), line, command);
+    wxString text = wxString::FromUTF8(insertion.text.c_str());
+    if (GetEOLMode() == wxSTC_EOL_CRLF) text.Replace("\n", "\r\n");
+    const wxString lineEnd = GetEOLMode() == wxSTC_EOL_CRLF ? "\r\n" : "\n";
+    const int first = insertion.afterLine;  // From 0, as the editor counts.
+    BeginUndoAction();
+    if (insertion.replacesNext) {
+        SetTargetRange(PositionFromLine(first), GetLineEndPosition(first));
+        ReplaceTarget(text);
+    } else if (first < GetLineCount()) {
+        InsertText(PositionFromLine(first), text + lineEnd);
     } else {
-        std::string text = command.insert;
-        ReplaceSelection("");
-        const int position = GetCurrentPos();
-        const int before = position > 0 ? GetCharAt(position - 1) : ' ';
-        const int after = position < GetLength() ? GetCharAt(position) : ' ';
-        if (!wxIsspace(before) && before != '(') text = " " + text;
-        if (!wxIsspace(after) && after != ')' && after != ';' && after != ',') text += " ";
-        const std::size_t open = text.find('`');
+        InsertText(GetLength(), lineEnd + text);
+    }
+    EndUndoAction();
+    finishInsert(PositionFromLine(first + insertion.selectLine) + insertion.selectColumn,
+                 insertion.selectLength);
+}
+
+int SourceEditor::insertWithBlank(int position, std::string text, int& length) {
+    int start = -1;
+    const std::size_t open = text.find('`');
+    if (open != std::string::npos) {
         const std::size_t close = text.find('`', open + 1);
         start = position + static_cast<int>(open);
         length = static_cast<int>(close - open) - 1;
         text.erase(close, 1);
         text.erase(open, 1);
-        InsertText(position, wxString::FromUTF8(text.c_str()));
     }
-    EndUndoAction();
+    InsertText(position, wxString::FromUTF8(text.c_str()));
+    return start;
+}
+
+void SourceEditor::finishInsert(int start, int length) {
+    CallTipCancel();
     SetSelection(start, start + length);
     EnsureCaretVisible();
     SetFocus();
-    return true;
+}
+
+void SourceEditor::apply(const atropos::Drop& drop, const atropos::Command& command) {
+    if (drop.kind == atropos::Drop::Kind::OwnLines) {
+        insertLines(command, drop.caretLine);
+    } else if (drop.kind == atropos::Drop::Kind::InsideLine) {
+        const int before = positionOf(drop.pos);
+        const int after = positionOf(drop.end);
+        const int oldLength = GetLength();
+        int length = 0;
+        BeginUndoAction();
+        int start = insertWithBlank(after, drop.after, length);
+        const int added = GetLength() - oldLength;
+        const int startBefore = insertWithBlank(before, drop.before, length);
+        EndUndoAction();
+        if (startBefore >= 0) start = startBefore;
+        else start += GetLength() - oldLength - added;  // Moved by what went in before it.
+        finishInsert(start, length);
+    }
+}
+
+bool SourceEditor::dragOver(const wxPoint& window, const atropos::Command& command) {
+    DoDragOver(window.x, window.y, wxDragCopy);  // Shows a caret under the mouse.
+    if (command.hasOwnLine() || command.place == atropos::Command::Place::ChartHeading) return true;
+    const int line = LineFromPosition(PositionFromPoint(window)) + 1;
+    return atropos::belongsAt(source(), line, command);
 }

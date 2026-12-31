@@ -29,7 +29,8 @@ required.
 | Open files | **Open**, or drop them on the window, or pass them on the command line. Each gets a tab. |
 | Start from an example | **File > New From Example** |
 | See everything a language has | The **Commands** pane on the right. F4 hides and shows it. |
-| Insert a command | Double-click it in the pane. The part to fill in is selected. |
+| Add a command | Drag it from the pane into the text or the drawing, or double-click it. The part to fill in is selected. |
+| Set up the hardware | **File > New Hardware File**, and choose the controller. Its links are suggestions: check them, then remove the `//`. |
 | Find out what something does | Rest the mouse on it, in the pane, the text, or the drawing |
 | Change tabs | Click one, or Ctrl+PgDn and Ctrl+PgUp. Ctrl+W closes it. |
 | Find the text of something drawn | Click it in the drawing |
@@ -51,6 +52,7 @@ compiler does not generate code yet.
 |---|---|
 | `Name.atp` | The program. Written only when you save. |
 | `Name.atp.layout` | Where FBD boxes were moved to. Written as soon as you move one, and never affects the program. Deleting it is safe. |
+| `Name.hardware` | The controller and its I/O (`spec/hardware.md`). Written only when you save. |
 | `atropos.project` | Settings that change how the program behaves (`spec/project-settings.md`). Written by the Execution page of Settings. |
 
 The size of the text is kept for each user, not with the project.
@@ -64,12 +66,14 @@ The size of the text is kept for each user, not with the project.
 | `src/source_editor` | The text side |
 | `src/drawing_canvas` | The drawing side: paints, scrolls, zooms, moves boxes |
 | `src/command_pane` | The list of commands |
+| `src/command_drop` | Dragging commands, and files from the desktop |
 | `src/shape_painter` | Paints the symbols in drawings and icons |
 | `src/settings_dialog` | The settings window |
 | `src/files` | Reading and writing files |
 | `src/examples.h` | The programs under New From Example |
 | `src/theme.h` | Every color. The application is dark; change it here |
 | `../view/src/draw_*` | Decide where everything goes in a drawing |
+| `../view/src/drop` | Decides what a drop on the drawing does to the text |
 | `../view/src/commands` | Describes every command: icon, explanation, and text to insert. To add or reword one, change it here. |
 
 The `view` library does not use wxWidgets. The tests treat ladder and FBD drawings as
@@ -78,5 +82,6 @@ check that the result is correct source.
 
 ## Not supported yet
 
-Moving FBD boxes is the only change that can be made in a drawing. Comments are not shown
+In a drawing, commands can be added and FBD boxes can be moved. Everything else, such as
+deleting, is done in the text. Comments are not shown
 in it.

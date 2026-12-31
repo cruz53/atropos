@@ -127,6 +127,10 @@ private:
             spot.originY += y_;
             picture_.spots.push_back(std::move(spot));
         }
+        for (Slot& slot : drawn.slots) {
+            slot.y += y_;
+            picture_.slots.push_back(slot);
+        }
         neededWidth_ = std::max(neededWidth_, drawn.width);
         y_ += drawn.item.height;
         picture_.items.push_back(std::move(drawn.item));

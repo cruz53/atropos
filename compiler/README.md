@@ -31,9 +31,14 @@ Open a new terminal afterwards. `clang++ --version` should show a target ending 
 ```text
 atroposc check FILE    report errors and warnings
 atroposc ast FILE      print the syntax tree as JSON
+atroposc hardware TARGET FOLDER
+                       print a hardware file for the programs in a folder
 ```
 
 The program is `build/atroposc`, or `build\atroposc.exe` on Windows.
+
+FILE is a program (`.atp`) or a hardware file (`.hardware`). A hardware file is checked
+against every program in its folder.
 
 The nearest `atropos.project` file, in the folder of FILE or above, is checked too
 (`spec/project-settings.md`).
@@ -56,7 +61,9 @@ Source text passes through these in order:
 
 `ast.h` defines the tree and is the best place to start reading. `types` lists the
 elementary types and conversions. `catalog` lists the standard function blocks and
-their pins, and `functions` the standard functions. `settings` reads and changes
+their pins, and `functions` the standard functions. `hardware` reads and checks hardware
+files, lists the controllers, and writes the templates; `project` finds the programs beside
+one. `settings` reads and changes
 `atropos.project`. `diagnostic` collects the messages.
 
 `parseExpression` in `parser.cpp` is where power-flow binding happens.
@@ -66,6 +73,11 @@ their pins, and `functions` the standard functions. `settings` reads and changes
 Global, retained, and constant variables, arrays, strings, and user-defined types and
 blocks are not defined yet. `spec/type-system.md` §7 has the full list. `RETURN` is
 reported as not supported.
+
+## Adding a controller
+
+Add it to the table in `hardwareTargets()` in `hardware.cpp`. The application, the
+templates, and the tests pick it up from there.
 
 ## Adding a test
 

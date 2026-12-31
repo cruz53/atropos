@@ -20,8 +20,11 @@
 
 #include "ast_json.h"
 #include "commands.h"
+#include "drop.h"
 #include "frontend.h"
+#include "hardware.h"
 #include "picture.h"
+#include "project.h"
 #include "settings.h"
 
 namespace {
@@ -837,6 +840,194 @@ void testCommands() {
                 "Normally-open contact, Normally-closed contact, Set coil, ");
 }
 
+// Makes the change that a drop asks for.
+std::string applyDrop(const std::string& source, const Drop& drop, const Command& command) {
+    std::vector<std::string> lines;
+    std::istringstream stream(source);
+    for (std::string line; std::getline(stream, line);) lines.push_back(line);
+    if (drop.kind == Drop::Kind::OwnLines) {
+        const Insertion insertion = placeCommand(source, drop.caretLine, command);
+        auto position = lines.begin() + insertion.afterLine;
+        if (insertion.replacesNext) *position = insertion.text;
+        else lines.insert(position, insertion.text);
+    } else if (drop.kind == Drop::Kind::InsideLine) {
+        const auto insert = [&lines](SourcePos pos, std::string text) {
+            text.erase(std::remove(text.begin(), text.end(), '`'), text.end());
+            lines[static_cast<std::size_t>(pos.line - 1)].insert(
+                static_cast<std::size_t>(pos.column - 1), text);
+        };
+        insert(drop.end, drop.after);
+        insert(drop.pos, drop.before);
+    }
+    std::string result;
+    for (const std::string& line : lines) result += line + "\n";
+    return result;
+}
+
+// Dropping a contact on an element has to put it in series with that element alone, and
+// dropping a branch has to put it in parallel, wherever the element is in the rung.
+void testDropOnLadder(std::mt19937& random) {
+    const Command& contact = commandsOf(CommandSet::Ladder)[1];
+    const Command& branch = *findCommand(CommandSet::Ladder, "|");
+    const std::string text = randomCondition(random, 2);
+    const std::string source = inRung(text + " -> X;");
+    Diagnostics diagnostics;
+    const SourceFile file = analyze(source, diagnostics);
+    const Picture picture = drawPicture(file, measure, 500);
+    for (const Slot& slot : picture.slots) {
+        for (int kind = 0; kind < 3; ++kind) {
+            const Command& command = kind == 2 ? branch : contact;
+            const Drop drop = dropOnPicture(
+                file, picture, slot.x + (kind == 0 ? slot.width / 4 : 3 * slot.width / 4),
+                slot.y + slot.height / 2, command);
+            const std::string changed = applyDrop(source, drop, command);
+            Diagnostics unused;
+            const SourceFile after = analyze(changed, unused);
+            // Read the text by hand: put parentheses around the element and the new part.
+            const auto start = static_cast<std::size_t>(slot.pos.column - 1);
+            const auto length = static_cast<std::size_t>(slot.end.column - slot.pos.column);
+            std::string line = source;  // It is all on one line.
+            const std::string element = line.substr(start, length);
+            line.replace(start, length, "(" + element + (kind == 2 ? " | Input)" : " & Input)"));
+            const SourceFile expected = analyze(line, unused);
+            bool isSame = firstRung(after).condition != nullptr &&
+                          firstRung(expected).condition != nullptr;
+            for (int bits = 0; isSame && bits < 64; ++bits) {
+                Inputs inputs;
+                const char* const names[] = {"A", "B", "C", "D", "Input", "Unused"};
+                for (int i = 0; i < 6; ++i) inputs[names[i]] = (bits >> i & 1) != 0;
+                isSame = evaluate(*firstRung(after).condition, inputs) ==
+                         evaluate(*firstRung(expected).condition, inputs);
+            }
+            expectEqual("drop " + std::to_string(kind) + " on " + element + " in " + text,
+                        isSame ? "correct" : changed, "correct");
+        }
+    }
+}
+
+// Whatever is dropped wherever on a drawing, the source stays correct.
+void testDrops(const std::filesystem::path& root) {
+    std::mt19937 random(5);
+    for (int i = 0; i < 100; ++i) testDropOnLadder(random);
+
+    int accepted = 0;
+    std::string wrong;
+    for (const char* name : {"declarations", "function_block_diagram", "sequential_function_chart"}) {
+        std::ifstream input(root / "conformance" / (std::string(name) + ".atp"));
+        const std::string source{std::istreambuf_iterator<char>(input), {}};
+        Diagnostics diagnostics;
+        const SourceFile file = analyze(source, diagnostics);
+        const Picture picture = drawPicture(file, measure, 500);
+        for (int i = 0; i < 1500; ++i) {
+            const CommandSet set = static_cast<CommandSet>(random() % 5);
+            const std::vector<Command>& commands = commandsOf(set);
+            const Command& command = commands[random() % commands.size()];
+            const Drop drop = dropOnPicture(
+                file, picture, static_cast<int>(random() % static_cast<unsigned>(picture.width)),
+                static_cast<int>(random() % static_cast<unsigned>(picture.height)), command);
+            if (drop.kind == Drop::Kind::Refused) {
+                if (drop.reason.empty()) wrong += command.name + " refused without a reason\n";
+                continue;
+            }
+            ++accepted;
+            const std::string changed = applyDrop(source, drop, command);
+            Diagnostics found;
+            analyze(changed, found);
+            for (const Diagnostic& diagnostic : found.sorted()) {
+                if (diagnostic.id.substr(0, 5) != "ATP02") continue;
+                wrong += command.name + " in " + name + ": " + format("", diagnostic) + "\n";
+                break;
+            }
+        }
+    }
+    expectEqual("dropping anywhere keeps the source correct", wrong, "");
+    expectEqual("drops were accepted", accepted > 1000 ? "yes" : std::to_string(accepted), "yes");
+}
+
+// ---------------------------------------------------------------------------
+// Hardware files
+
+std::string readText(const std::filesystem::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(input), {}};
+}
+
+void testHardware(const std::filesystem::path& root) {
+    const std::filesystem::path folder = root / "hardware";
+    const ProjectPrograms project = readProjectPrograms(folder.u8string());
+    expectEqual("programs in the folder", std::to_string(project.programs.size()), "2");
+    int files = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(folder)) {
+        if (!isHardwareFile(entry.path().u8string())) continue;
+        ++files;
+        const std::string source = readText(entry.path());
+        Diagnostics diagnostics;
+        analyzeHardware(source, &project.programs, diagnostics);
+        Marks marks;
+        std::string messages;
+        for (const Diagnostic& d : diagnostics.sorted()) {
+            marks.emplace_back(d.pos.line, d.id);
+            messages += "\n    " + format("", d);
+        }
+        const std::string expected = toText(expectedMarks(source));
+        const std::string actual = toText(marks);
+        expectEqual(entry.path().filename().string(), actual == expected ? actual : actual + messages,
+                    expected);
+    }
+    expectEqual("hardware files", std::to_string(files), "4");
+
+    // Every hardware command, inserted at every line of a file, has to be read correctly.
+    const std::string whole = readText(folder / "correct.hardware");
+    const int lines = static_cast<int>(std::count(whole.begin(), whole.end(), '\n'));
+    std::string wrong;
+    for (const Command& command : commandsOf(CommandSet::Hardware)) {
+        for (int line = 1; line <= lines; ++line) {
+            Drop drop;
+            drop.kind = Drop::Kind::OwnLines;
+            drop.caretLine = line;
+            Diagnostics diagnostics;
+            analyzeHardware(applyDrop(whole, drop, command), nullptr, diagnostics);
+            for (const Diagnostic& d : diagnostics.sorted()) {
+                if (d.id != "ATP0701" && d.id != "ATP0702" && d.id != "ATP0703" &&
+                    d.id != "ATP0705") {
+                    continue;
+                }
+                wrong += command.name + " at line " + std::to_string(line) + ": " + d.message + "\n";
+                break;
+            }
+        }
+    }
+    expectEqual("inserting hardware anywhere", wrong, "");
+
+    // Every template has to be correct as it is, and also after its suggestions are used.
+    for (const HardwareTarget& target : hardwareTargets()) {
+        for (bool isUsed : {false, true}) {
+            std::string text = hardwareTemplate(target, "Machine", project.programs);
+            if (isUsed) {
+                std::istringstream stream(text);
+                text.clear();
+                for (std::string line; std::getline(stream, line);) {
+                    const std::size_t slashes = line.find("// ");
+                    const bool isSuggestion =
+                        line.find("?;") == std::string::npos &&
+                        (line.find("<-") != std::string::npos ||
+                         line.find("->") != std::string::npos ||
+                         line.find(":= '") != std::string::npos ||
+                         line.find("ETHERNET") != std::string::npos);
+                    if (isSuggestion) line.erase(slashes, 3);
+                    text += line + "\n";
+                }
+            }
+            Diagnostics diagnostics;
+            analyzeHardware(text, &project.programs, diagnostics);
+            std::string problems;
+            for (const Diagnostic& d : diagnostics.sorted()) problems += format("", d) + "\n";
+            expectEqual(std::string(target.name) + (isUsed ? " with suggestions" : " template"),
+                        problems, "");
+        }
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -854,6 +1045,8 @@ int main(int argc, char** argv) {
     testChartPictures();
     testSettings();
     testCommands();
+    testDrops(argv[1]);
+    testHardware(argv[1]);
     std::cout << passed << " passed, " << failures << " failed\n";
     return failures == 0 ? 0 : 1;
 }

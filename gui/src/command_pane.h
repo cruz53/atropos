@@ -41,5 +41,7 @@ private:
     std::vector<Row> rows_;
     std::set<std::string> closedGroups_;
     int hovered_ = -1;
+    wxPoint pressed_;  // Where the mouse button went down.
+    const atropos::Command* held_ = nullptr;  // The command there, until it is dragged.
     ShapePainter painter_;
 };

@@ -342,7 +342,15 @@ using List = std::vector<Command>;
 
 void add(List& to, const char* group, const char* name, const char* symbol, Place place,
          const char* insert, const char* summary, Icon icon) {
-    to.push_back({group, name, symbol, summary, "", place, insert, std::move(icon)});
+    Command command;
+    command.group = group;
+    command.name = name;
+    command.symbol = symbol;
+    command.summary = summary;
+    command.place = place;
+    command.insert = insert;
+    command.icon = std::move(icon);
+    to.push_back(std::move(command));
 }
 
 List makeStructure() {
@@ -609,6 +617,101 @@ List makeChart() {
     return list;
 }
 
+List makeHardware() {
+    List list;
+    const auto section = [&list](const char* group, const char* name, const char* symbol,
+                                 const char* insert, const char* summary, const char* icon) {
+        add(list, group, name, symbol, Place::Item, insert, summary, boxed(icon));
+    };
+    section("Running", "TASK", "TASK", "TASK `MainTask`\n    EVERY := T#10ms;\nEND_TASK",
+            "Runs programs, over and over, at a steady rate. There is one for now.", "TASK");
+    section("Network", "ETHERNET  Fixed address", "ETHERNET",
+            "ETHERNET `Lan`\n    ADDRESS := '192.168.1.10';\n    SUBNET := '255.255.255.0';\n"
+            "END_ETHERNET",
+            "Sets the address of a network port. GATEWAY can be added.", "ETH");
+    section("Network", "ETHERNET  Automatic address", "DHCP",
+            "ETHERNET `Lan`\n    DHCP := TRUE;\nEND_ETHERNET",
+            "Lets the network choose the address of the port.", "DHCP");
+    section("Network", "SERIAL  RS-485 port", "SERIAL",
+            "SERIAL `Rs485`\n    BAUD := 19200;\n    PARITY := EVEN;\nEND_SERIAL",
+            "Sets up a serial port, for Modbus RTU devices.", "COM");
+    section("I/O modules", "Digital inputs", "DIGITAL_IN",
+            "MODULE `Inputs` : DIGITAL_IN\n    SLOT := 1;\n    CHANNELS := 8;\nEND_MODULE",
+            "A module next to the controller. Its channels are Name.I1, Name.I2, and so on.",
+            "DI");
+    section("I/O modules", "Digital outputs", "DIGITAL_OUT",
+            "MODULE `Outputs` : DIGITAL_OUT\n    SLOT := 2;\n    CHANNELS := 8;\nEND_MODULE",
+            "A module next to the controller. Its channels are Name.Q1, Name.Q2, and so on.",
+            "DO");
+    section("I/O modules", "Analog inputs", "ANALOG_IN",
+            "MODULE `Sensors` : ANALOG_IN\n    SLOT := 3;\n    CHANNELS := 4;\n"
+            "    RANGE := MA_4_20;\nEND_MODULE",
+            "A module next to the controller. Its channels are Name.AI1, Name.AI2, and so on, in "
+            "volts or milliamps.",
+            "AI");
+    section("I/O modules", "Analog outputs", "ANALOG_OUT",
+            "MODULE `Drives` : ANALOG_OUT\n    SLOT := 4;\n    CHANNELS := 4;\n"
+            "    RANGE := V_0_10;\nEND_MODULE",
+            "A module next to the controller. Its channels are Name.AQ1, Name.AQ2, and so on, in "
+            "volts or milliamps.",
+            "AO");
+    section("Devices", "Modbus TCP device", "MODBUS_TCP",
+            "DEVICE `Remote` : MODBUS_TCP\n    ADDRESS := '192.168.1.20';\n"
+            "    EVERY := T#20ms;\n    TIMEOUT := T#200ms;\nEND_DEVICE",
+            "Something on the network: remote I/O, a drive, a meter. Name.OK is TRUE while it "
+            "answers.",
+            "TCP");
+    section("Devices", "Modbus RTU device", "MODBUS_RTU",
+            "DEVICE `Drive` : MODBUS_RTU\n    PORT := Rs485;\n    UNIT := 1;\n"
+            "    EVERY := T#50ms;\n    TIMEOUT := T#500ms;\nEND_DEVICE",
+            "Something on a serial port. Name.OK is TRUE while it answers.", "RTU");
+
+    const auto inside = [&list](const char* group, const char* name, const char* symbol,
+                                const char* within, const char* insert, const char* summary,
+                                Icon icon) {
+        add(list, group, name, symbol, Place::Statement, insert, summary, std::move(icon));
+        list.back().within = within;
+    };
+    inside("In a TASK", "RUN  Run a program", "RUN", "TASK", "RUN `Main`;",
+           "Programs run in the order they are written.", arrowRight());
+    inside("In a DEVICE", "Read a bit", "DISCRETE_INPUT", "DEVICE",
+           "IN `Name` : BOOL AT DISCRETE_INPUT 0;", "Addresses count from 0.", glyph("0/1"));
+    inside("In a DEVICE", "Read a number", "INPUT_REGISTER", "DEVICE",
+           "IN `Name` : INT AT INPUT_REGISTER 0;",
+           "Addresses count from 0. A DINT or REAL takes two registers.", glyph("123"));
+    inside("In a DEVICE", "Write a bit", "COIL", "DEVICE", "OUT `Name` : BOOL AT COIL 0;",
+           "Addresses count from 0.", boxed("0/1"));
+    inside("In a DEVICE", "Write a number", "HOLDING_REGISTER", "DEVICE",
+           "OUT `Name` : INT AT HOLDING_REGISTER 0;",
+           "Addresses count from 0. A DINT or REAL takes two registers.", boxed("123"));
+
+    section("Link to variables", "IO  Links for a program", "IO",
+            "IO `Main`\n    Input <- Local.I1;\n    Output -> Local.Q1;\nEND_IO",
+            "Says which channel each variable of a program belongs to.", "I/O");
+    const Icon terminal = {line(Shape::Kind::Circle, 36, 13, 0, 0)};
+    inside("Link to variables", "Input", "<-", "IO", "`Variable` <- Local.I1;",
+           "Reads the channel into the variable before every scan.",
+           terminal + trace({{8, 13}, {32, 13}}) + trace({{14, 8}, {8, 13}, {14, 18}}));
+    inside("Link to variables", "Output", "->", "IO", "`Variable` -> Local.Q1;",
+           "Writes the variable to the channel after every scan.",
+           terminal + trace({{8, 13}, {32, 13}}) + trace({{26, 8}, {32, 13}, {26, 18}}));
+    inside("Link to variables", "Scaled input", "SCALE", "IO",
+           "`Variable` <- Local.I1 SCALE 0.0..10.0 TO 0.0..100.0;",
+           "Converts a number in a straight line, here from volts to percent.",
+           trace({{8, 4}, {8, 22}, {38, 22}}) + trace({{8, 22}, {34, 6}}));
+    inside("Link to variables", "Input with a fallback", "ELSE", "IO",
+           "`Variable` <- Remote.Name ELSE 0;",
+           "Uses this value when the device stops answering. Without ELSE, an input keeps its "
+           "last value, and an output turns off when the controller stops.",
+           terminal + trace({{8, 13}, {18, 13}}) + trace({{26, 13}, {32, 13}}) +
+               trace({{18, 8}, {26, 18}}) + trace({{26, 8}, {18, 18}}));
+    inside("Link to variables", "Is a device answering?", "OK", "IO", "`Variable` <- Remote.OK;",
+           "TRUE while the device answers in time. There are also NO_REPLY, and REJECTED for "
+           "when it answers but refuses.",
+           glyph("OK"));
+    return list;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -641,6 +744,7 @@ std::string titleOf(CommandSet set) {
         case CommandSet::StructuredText: return "Structured Text";
         case CommandSet::FunctionBlockDiagram: return "Function Block Diagram";
         case CommandSet::SequentialFunctionChart: return "Sequential Function Chart";
+        case CommandSet::Hardware: return "Hardware";
         case CommandSet::Structure: break;
     }
     return "Program and variables";
@@ -658,11 +762,13 @@ const std::vector<Command>& commandsOf(CommandSet set) {
     static const List functionBlockDiagram =
         labeled(makeFunctionBlockDiagram(), CommandSet::FunctionBlockDiagram);
     static const List chart = labeled(makeChart(), CommandSet::SequentialFunctionChart);
+    static const List hardware = labeled(makeHardware(), CommandSet::Hardware);
     switch (set) {
         case CommandSet::Ladder: return ladder;
         case CommandSet::StructuredText: return structuredText;
         case CommandSet::FunctionBlockDiagram: return functionBlockDiagram;
         case CommandSet::SequentialFunctionChart: return chart;
+        case CommandSet::Hardware: return hardware;
         case CommandSet::Structure: break;
     }
     return structure;
@@ -747,7 +853,7 @@ std::string symbolAt(const std::string& line, std::size_t column) {
     for (std::size_t start : {column, column - 1}) {
         if (start >= line.size()) continue;  // Also when column is 0.
         const std::string pair = line.substr(start, 2);
-        for (std::string_view symbol : {"->", ":=", "<=", ">=", "<>"}) {
+        for (std::string_view symbol : {"->", "<-", ":=", "<=", ">=", "<>"}) {
             if (pair == symbol) return pair;
         }
     }
@@ -769,6 +875,13 @@ std::string firstWord(const std::string& line) {
 
 bool isOneOf(const std::string& word, std::initializer_list<std::string_view> words) {
     return std::find(words.begin(), words.end(), word) != words.end();
+}
+
+// Closes a body, or a part of one that commands can go in.
+bool isBodyEnd(const std::string& word) {
+    return isOneOf(word, {"END_LADDER", "END_ST", "END_FBD", "END_SFC", "END_STEP", "END_ACTION",
+                          "END_VAR", "END_TASK", "END_ETHERNET", "END_SERIAL", "END_MODULE",
+                          "END_DEVICE", "END_IO", "END_HARDWARE"});
 }
 
 bool isBlank(const std::string& line) {
@@ -800,6 +913,7 @@ public:
             case CommandSet::Ladder: opening_ = "LADDER"; break;
             case CommandSet::StructuredText: opening_ = "ST"; break;
             case CommandSet::FunctionBlockDiagram: opening_ = "FBD"; break;
+            case CommandSet::Hardware: opening_ = command.within; break;
             default: opening_ = isInStep_ ? "STEP" : "SFC"; break;
         }
     }
@@ -841,8 +955,7 @@ private:
     bool closes(int line) const {
         const std::string word = firstWord(at(line));
         if (opening_ == "SFC") return word == "END_SFC";
-        return isOneOf(word, {"END_LADDER", "END_ST", "END_FBD", "END_SFC", "END_ACTION",
-                              "END_STEP", "END_VAR"});
+        return isBodyEnd(word);
     }
 
     const std::vector<std::string>& lines_;
@@ -901,10 +1014,12 @@ Insertion placeCommand(const std::string& source, int caretLine, const Command& 
     } else if (command.place == Place::Program || command.place == Place::Item) {
         // Before whatever comes next at the same level.
         const bool isProgram = command.place == Place::Program;
+        const bool isHardware = command.set == CommandSet::Hardware;
         const bool isChart = isOneOf(toUpper(command.symbol),
                                      {"STEP", "INITIAL", "TRANSITION", "ACTION", ""});
         const auto isEnd = [&](const std::string& here) {
-            return isProgram ? here == "END_PROGRAM"
+            return isProgram    ? here == "END_PROGRAM"
+                   : isHardware ? here == "END_HARDWARE"
                    : isChart ? here == "END_SFC"
                              : isOneOf(here, {"END_LADDER", "END_FBD", "END_ACTION"});
         };
@@ -915,7 +1030,9 @@ Insertion placeCommand(const std::string& source, int caretLine, const Command& 
         for (; next <= count && !isEnd(word(next)); ++next) {
             if (next == caret) continue;
             const std::string here = word(next);
-            if (isProgram ? isBody(here)
+            if (isProgram    ? isBody(here)
+                : isHardware ? isOneOf(here, {"TASK", "ETHERNET", "SERIAL", "MODULE", "DEVICE",
+                                              "IO"})
                 : isChart ? isOneOf(here, {"STEP", "TRANSITION", "ACTION"})
                           : isOneOf(here, {"RUNG", "NETWORK"})) {
                 break;
@@ -933,15 +1050,14 @@ Insertion placeCommand(const std::string& source, int caretLine, const Command& 
         hasSpaceAround = true;
     } else {
         // Beside the statement at the caret.
-        const bool isClosing = isOneOf(word(caret), {"END_LADDER", "END_ST", "END_FBD", "END_SFC",
-                                                     "END_STEP", "END_ACTION"});
+        const bool isClosing = isBodyEnd(word(caret));
         result.replacesNext = isBlank(lineAt(caret)) && count > 0;
         result.afterLine = isClosing || result.replacesNext ? caret - 1 : caret;
         int above = result.afterLine;
         while (above > 0 && isBlank(lineAt(above))) --above;
         indent = above > 0 ? lineAt(above).find_first_not_of(" \t") : 0;
         if (isOneOf(word(above), {"ST", "NETWORK", "STEP", "ACTION", "IF", "ELSIF", "ELSE", "CASE",
-                                  "FOR", "WHILE", "REPEAT"}) &&
+                                  "FOR", "WHILE", "REPEAT", "TASK", "DEVICE", "IO"}) &&
             lineAt(above).find("END_") == std::string::npos) {
             indent += 4;
         }

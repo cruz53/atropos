@@ -1,15 +1,21 @@
 #include "main_frame.h"
 
 #include <wx/config.h>
-#include <wx/dnd.h>
 #include <wx/filedlg.h>
 #include <wx/filename.h>
 #include <wx/stopwatch.h>
 
+#include <algorithm>
+#include <map>
+#include <utility>
+
+#include "command_drop.h"
 #include "examples.h"
 #include "files.h"
+#include "frontend.h"
 #include "settings.h"
 #include "settings_dialog.h"
+#include "text.h"
 #include "theme.h"
 
 namespace {
@@ -28,24 +34,13 @@ enum {
     idZoomReset,
     idResetLayout,
     idCommands,
-    idNewExample,  // Followed by one more for each example. Keep it last.
+    idNewExample,  // Followed by one more for each example, and then for each target.
+                   // Keep it last.
 };
 
 wxString count(int number, const wxString& noun) {
     return wxString::Format("%d %s%s", number, noun, number == 1 ? "" : "s");
 }
-
-class DropTarget : public wxFileDropTarget {
-public:
-    explicit DropTarget(MainFrame* frame) : frame_(frame) {}
-    bool OnDropFiles(wxCoord, wxCoord, const wxArrayString& files) override {
-        for (const wxString& file : files) frame_->openFile(file);
-        return true;
-    }
-
-private:
-    MainFrame* frame_;
-};
 
 // Where the settings for a file are kept: the project file that already applies to it,
 // or a new one in its own folder. Empty for a file that has not been saved.
@@ -102,9 +97,15 @@ void MainFrame::buildMenus() {
         const std::string source = example.source;
         Bind(wxEVT_MENU, [this, source](wxCommandEvent&) { newFile(source); }, id++);
     }
+    auto* hardware = new wxMenu;
+    for (const atropos::HardwareTarget& target : atropos::hardwareTargets()) {
+        hardware->Append(id, wxString::FromUTF8(target.title));
+        Bind(wxEVT_MENU, [this, &target](wxCommandEvent&) { newHardware(target); }, id++);
+    }
     auto* file = new wxMenu;
     file->Append(wxID_NEW, "&New\tCtrl+N");
     file->AppendSubMenu(examples, "New &From Example");
+    file->AppendSubMenu(hardware, "New &Hardware File");
     file->Append(wxID_OPEN, "&Open...\tCtrl+O");
     file->Append(wxID_SAVE, "&Save\tCtrl+S");
     file->Append(wxID_SAVEAS, "Save &As...\tCtrl+Shift+S");
@@ -178,11 +179,7 @@ void MainFrame::buildLayout() {
                                     wxSP_LIVE_UPDATE | wxSP_3DSASH);
     commands_ = new CommandPane(columns_);
     commands_->onChosen = [this](const atropos::Command& command) {
-        if (!current()->editor().insert(command)) {
-            SetStatusText("First click where it should go: inside " +
-                          wxString::FromUTF8(titleOf(command.set).c_str()) + " logic.");
-            wxBell();
-        }
+        current()->insert(command);
     };
     tabs_ = new wxAuiNotebook(columns_, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                               wxAUI_NB_TOP | wxAUI_NB_TAB_MOVE | wxAUI_NB_SCROLL_BUTTONS |
@@ -266,10 +263,36 @@ Document* MainFrame::addDocument() {
     events.caretMoved = [this](Document& document) {
         if (&document == current()) showCaret();
     };
+    events.hint = [this](const wxString& text) {
+        SetStatusText(text);
+        wxBell();
+    };
+    events.readPrograms = [this](const wxString& folder) { return readPrograms(folder); };
     auto* document = new Document(tabs_, textSize_, events);
-    // The editor would otherwise insert a dropped file's name as text.
-    document->editor().SetDropTarget(new DropTarget(this));
-    document->canvas().SetDropTarget(new DropTarget(this));
+
+    CommandDropTarget::Handlers onText;
+    onText.openFiles = [this](const wxArrayString& files) {
+        for (const wxString& file : files) openFile(file);
+    };
+    CommandDropTarget::Handlers onDrawing = onText;
+    onText.over = [document](const wxPoint& point, const atropos::Command& command) {
+        return document->editor().dragOver(point, command);
+    };
+    onText.leave = [document] { document->editor().endDrag(); };
+    onText.drop = [document](const wxPoint& point, const atropos::Command& command) {
+        document->dropOnText(point, command);
+    };
+    onDrawing.over = [this, document](const wxPoint& point, const atropos::Command& command) {
+        const atropos::Drop drop = document->canvas().dragOver(point, command);
+        SetStatusText(drop.reason);
+        return drop.kind != atropos::Drop::Kind::Refused;
+    };
+    onDrawing.leave = [document] { document->canvas().endDrag(); };
+    onDrawing.drop = [document](const wxPoint& point, const atropos::Command& command) {
+        document->dropOnDrawing(point, command);
+    };
+    document->editor().SetDropTarget(new CommandDropTarget(onText));
+    document->canvas().SetDropTarget(new CommandDropTarget(onDrawing));
     // The height of the tabs is measured here, so the name must not be empty.
     tabs_->AddPage(document, document->name(), true);
     return document;
@@ -279,6 +302,39 @@ void MainFrame::newFile(const std::string& text) {
     Document* document = addDocument();
     document->startNew(text);
     document->editor().SetFocus();
+}
+
+void MainFrame::newHardware(const atropos::HardwareTarget& target) {
+    const wxString folder = current()->folder();
+    const std::string text =
+        atropos::hardwareTemplate(target, "Machine", readPrograms(folder).programs);
+    Document* document = addDocument();
+    document->startHardware(text, folder);
+    document->editor().SetFocus();
+    log("New hardware file for " + wxString::FromUTF8(target.title) +
+        ". Its I/O links are suggestions: check them, then remove the \"//\".");
+}
+
+atropos::ProjectPrograms MainFrame::readPrograms(const wxString& folder) const {
+    std::map<std::string, std::string> saved;
+    atropos::ProjectPrograms open;
+    for (std::size_t i = 0; i < tabs_->GetPageCount(); ++i) {
+        Document& document = *documentAt(i);
+        if (document.isHardware()) continue;
+        const std::string source = document.editor().source();
+        if (!document.path().empty()) saved.emplace(document.path().utf8_string(), source);
+        if (!folder.empty()) continue;
+        atropos::Diagnostics ignored;  // Shown in its own tab.
+        for (auto& program : atropos::programInterfaces(atropos::analyze(source, ignored),
+                                                        document.name().utf8_string())) {
+            // Two examples can have the same name. The first one is used.
+            const bool isNew = std::none_of(
+                open.programs.begin(), open.programs.end(),
+                [&](const auto& other) { return atropos::sameName(other.name, program.name); });
+            if (isNew) open.programs.push_back(std::move(program));
+        }
+    }
+    return folder.empty() ? open : atropos::readProjectPrograms(folder.utf8_string(), saved);
 }
 
 void MainFrame::openFile(const wxString& path) {
@@ -303,7 +359,8 @@ void MainFrame::openFile(const wxString& path) {
 }
 
 void MainFrame::chooseFiles() {
-    wxFileDialog dialog(this, "Open", "", "", "Atropos source (*.atp)|*.atp|All files|*",
+    wxFileDialog dialog(this, "Open", "", "",
+                        "Atropos files (*.atp;*.hardware)|*.atp;*.hardware|All files|*",
                         wxFD_OPEN | wxFD_FILE_MUST_EXIST | wxFD_MULTIPLE);
     if (dialog.ShowModal() != wxID_OK) return;
     wxArrayString paths;
@@ -340,6 +397,8 @@ void MainFrame::afterClosingTab() {
 void MainFrame::showDocument() {
     Document* document = current();
     if (document == nullptr) return;
+    // The programs that it refers to may have changed in another tab.
+    if (document->isHardware()) document->analyze();
     updateTitle(*document);
     showProblems();
     showCaret();
@@ -399,6 +458,11 @@ void MainFrame::compile() {
     log("Compiling " + document.name() + (document.isModified() ? " (with unsaved changes)" : ""));
 
     int errors = document.errorCount();
+    for (const auto& problem : document.programProblems()) {
+        log("  Fix " + wxString::FromUTF8(problem.fileName.c_str()) + " first: " +
+            wxString::FromUTF8(problem.message.c_str()) + ".");
+        ++errors;
+    }
     const wxString projectFile = projectFileFor(document.path());
     std::string settingsText;
     if (!projectFile.empty() && wxFileExists(projectFile)) {

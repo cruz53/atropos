@@ -23,7 +23,8 @@ One file per significant decision: what was decided, why, and what it costs.
 | [0017](0017-sfc-text-format.md) | SFC text and scan behavior | Accepted | 2026-12-30 |
 | [0018](0018-project-settings.md) | Project settings are kept in a text file | Proposed | 2026-12-30 |
 | [0019](0019-fbd-box-positions.md) | FBD box positions are kept outside the source | Proposed | 2026-12-30 |
-| [0020](0020-hardware-in-its-own-file.md) | Hardware and I/O are described in a controller file | Proposed | 2026-12-30 |
+| [0020](0020-hardware-in-its-own-file.md) | Hardware and I/O are described in a hardware file | Accepted | 2026-12-30 |
+| [0021](0021-licenses.md) | GPL for the tools, Apache 2.0 for what goes into a machine | Proposed | 2026-12-30 |
 
 **Status values:** *Proposed* (reflected in the specification, awaiting
 maintainer acceptance), *Accepted*, *Superseded by NNNN*.

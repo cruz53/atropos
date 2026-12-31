@@ -94,6 +94,10 @@ struct Chain {
 
 struct Expression {
     std::variant<Contact, Comparison, FunctionBlockCall, Chain> node;
+    // Where a single element is in the source, or a whole condition. Not set for a
+    // group in parentheses.
+    SourcePos pos;
+    SourcePos end;  // Just past the last character.
 };
 
 struct Coil {

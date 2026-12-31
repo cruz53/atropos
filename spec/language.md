@@ -282,6 +282,9 @@ digits on both sides.
 * The value must be a whole number of nanoseconds and fit in a signed 64-bit
   integer.
 
+**Text** is written between single quotes, on one line: `'192.168.1.10'`. It is used
+only in hardware files (`hardware.md`) for now.
+
 ## 4. Program Organization
 
 Atropos adopts the IEC 61131-3 concept of Program Organization Units.

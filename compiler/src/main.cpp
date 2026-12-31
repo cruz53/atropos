@@ -2,6 +2,7 @@
 //
 //   atroposc check FILE   report errors and warnings
 //   atroposc ast FILE     print the syntax tree as JSON
+//   atroposc hardware TARGET FOLDER   print a hardware file for the programs in a folder
 //
 // Settings come from the nearest atropos.project file, in the folder of FILE or above.
 //
@@ -14,6 +15,8 @@
 
 #include "ast_json.h"
 #include "frontend.h"
+#include "hardware.h"
+#include "project.h"
 #include "settings.h"
 
 namespace {
@@ -38,13 +41,43 @@ void print(const std::string& fileName, const atropos::Diagnostics& diagnostics)
     }
 }
 
+int printTemplate(const std::string& targetName, const std::string& folder) {
+    const atropos::HardwareTarget* target = atropos::findHardwareTarget(targetName);
+    if (target == nullptr) {
+        std::cerr << "atroposc: '" << targetName << "' is not a known controller; use one of:\n";
+        for (const atropos::HardwareTarget& known : atropos::hardwareTargets()) {
+            std::cerr << "  " << known.name << "\n";
+        }
+        return 2;
+    }
+    std::cout << atropos::hardwareTemplate(*target, "Machine",
+                                           atropos::readProjectPrograms(folder).programs);
+    return 0;
+}
+
+// Checks a hardware file against the programs beside it. Returns false if one of them
+// has errors.
+bool checkHardware(const std::string& fileName, const std::string& source,
+                   atropos::Diagnostics& diagnostics) {
+    const atropos::ProjectPrograms project =
+        atropos::readProjectPrograms(atropos::folderOf(fileName));
+    atropos::analyzeHardware(source, &project.programs, diagnostics);
+    for (const auto& problem : project.problems) {
+        std::cerr << "atroposc: check " << problem.fileName << " first: " << problem.message
+                  << "\n";
+    }
+    return project.problems.empty();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 4 && std::string(argv[1]) == "hardware") return printTemplate(argv[2], argv[3]);
     const std::string command = argc == 3 ? argv[1] : "";
     if (command != "check" && command != "ast") {
         std::cerr << "usage: atroposc check FILE\n"
-                     "       atroposc ast FILE\n";
+                     "       atroposc ast FILE\n"
+                     "       atroposc hardware TARGET FOLDER\n";
         return 2;
     }
 
@@ -62,7 +95,17 @@ int main(int argc, char** argv) {
     }
 
     atropos::Diagnostics diagnostics;
-    const atropos::SourceFile file = atropos::analyze(source, diagnostics);
+    const bool isHardware = atropos::isHardwareFile(fileName);
+    if (isHardware && command == "ast") {
+        std::cerr << "atroposc: a hardware file has no syntax tree to print\n";
+        return 2;
+    }
+    atropos::SourceFile file;
+    if (isHardware) {
+        if (!checkHardware(fileName, source, diagnostics)) return 1;
+    } else {
+        file = atropos::analyze(source, diagnostics);
+    }
     print(fileName, diagnostics);
 
     const int errors = diagnostics.errorCount() + settingsDiagnostics.errorCount();

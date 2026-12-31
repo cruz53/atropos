@@ -3,6 +3,7 @@
 #pragma once
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -35,6 +36,8 @@ public:
 
     // Logic inside a chart action or an ST condition does not run on every scan.
     bool isConditional = false;
+
+    std::set<std::string> written;  // Every variable written so far, in upper case.
 
     // ----- Reading
 

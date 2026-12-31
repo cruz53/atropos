@@ -1,0 +1,29 @@
+// Syntax errors. Each is reported once, and the rest of the file is still read.
+
+HARDWARE : ARDUINO_OPTA                             //! ATP0701
+
+    TASK MainTask
+        EVERY T#10ms;                               //! ATP0701
+        EVERY := T#10ms                             //! ATP0701
+        RUN Tank;
+        RUN Conveyor;
+    END_TASK
+
+    RUN Tank;                                       //! ATP0701
+
+    ETHERNET Lan
+        ADDRESS := '192.168.1.10;                   //! ATP0105
+        SUBNET := '255.255.255.0';
+    END_ETHERNET
+
+    DEVICE Remote MODBUS_TCP                        //! ATP0701
+        ADDRESS := '192.168.1.20';
+    END_DEVICE
+
+    IO Tank                                         //! ATP0701
+        StartPB <- ;                                //! ATP0701
+        EStopOK <- Local.I2;
+
+    IO Conveyor                                     //! ATP0701
+        Run <- Local.I3;
+END_HARDWARE

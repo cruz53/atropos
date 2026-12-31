@@ -433,8 +433,8 @@ A desktop application shows the text and its drawing side by side. See
 The immediate priorities are:
 
 1. Define the project charter and architectural boundaries.
-2. Define the source and project model. *(first draft of hardware, tasks, and
-   I/O in `spec/hardware.md`)*
+2. Define the source and project model. *(working draft of hardware,
+   tasks, and I/O in `spec/hardware.md`)*
 3. Define the execution model. *(draft in `spec/`)*
 4. Define the common type and variable system. *(draft in
    `spec/type-system.md`)*
@@ -462,23 +462,29 @@ discussion should focus on semantics, execution behavior, portability, and
 practical PLC engineering workflows rather than adding features for their own
 sake.
 
-Before substantial implementation contributions are accepted, the project
-intends to define a contributor and licensing policy that preserves both the
-open-source nature of Atropos and the project's ability to support sustainable
-commercial development.
+Contributions to `runtime/` are accepted under Apache 2.0, and all others under
+GPL 3.0. Before substantial contributions are accepted, the project intends to
+define a contributor policy that preserves both the open-source nature of Atropos
+and the project's ability to support sustainable commercial development.
 
 ## License
 
-Atropos is currently licensed under the GNU General Public License v3.0.
+| Part | License |
+|---|---|
+| The compiler, the application, and everything not listed below | [GNU GPL 3.0](LICENSE) |
+| `runtime/`: the code that becomes part of a machine program | [Apache 2.0](runtime/LICENSE) |
+| Programs written with Atropos, and what the tools generate from them | Yours |
 
-The licensing architecture of the compiler, runtime, generated application
-code, and future SDK components is under active design.
+**This changed on December 30, 2026.** Before that, the GPL covered everything.
 
-A core requirement is that PLC applications authored by Atropos users remain
-the property of their authors and are not made subject to Atropos licensing
-solely because they were compiled using the Atropos toolchain.
+The reason is that the runtime ends up inside every program that Atropos builds.
+Under the GPL, a machine builder who gave such a program to a customer could have
+had to offer its source as well. Applications are meant to belong to the people who
+write them, so the part that goes into them now has a license that allows it.
 
-See `LICENSE` and future licensing architecture documentation for details.
+The tools stay under the GPL, so that improvements to them stay open to everyone.
+The change was made before any runtime code existed and before anyone else had
+contributed. `docs/decisions/0021-licenses.md` has the details.
 
 ---
 
