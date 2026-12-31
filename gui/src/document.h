@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "commands.h"
 #include "diagnostic.h"
 #include "drawing_canvas.h"
 #include "source_editor.h"
@@ -52,6 +53,8 @@ public:
     SourceEditor& editor() { return *editor_; }
     DrawingCanvas& canvas() { return *canvas_; }
     void jumpTo(atropos::SourcePos pos);
+    // What can be written where the caret is, and then what else the file uses.
+    std::vector<atropos::CommandSet> commandSets() const;
     void resetLayout();  // Puts moved boxes back to automatic placement.
 
 private:

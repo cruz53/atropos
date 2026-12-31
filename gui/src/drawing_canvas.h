@@ -9,13 +9,16 @@
 #include <string>
 
 #include "ast.h"
+#include "commands.h"
 #include "picture.h"
+#include "shape_painter.h"
 
 class DrawingCanvas : public wxScrolledCanvas {
 public:
     explicit DrawingCanvas(wxWindow* parent);
 
     void show(atropos::SourceFile file);
+    const atropos::SourceFile& file() const { return file_; }
 
     // Highlights the part that contains this source line, and scrolls to it.
     void selectLine(int line);
@@ -42,7 +45,7 @@ private:
     int spotAt(const wxPoint& window) const;   // The same, for a point in the window.
     wxPoint toDrawing(const wxPoint& window) const;
     void scrollToSelection();
-    void drawShape(wxGCDC& dc, const atropos::Shape& shape) const;
+    void showTooltip(const wxPoint& window);
     void onPaint(wxPaintEvent& event);
     void onMouseDown(wxMouseEvent& event);
     void onMouseMove(wxMouseEvent& event);
@@ -64,6 +67,6 @@ private:
     int selected_ = -1;  // Index into picture_.spots, or -1.
     int selectedLine_ = 0;
     Drag drag_;
-    wxFont font_;
-    wxFont boldFont_;
+    const atropos::Command* explained_ = nullptr;  // What the tooltip is about.
+    ShapePainter painter_;
 };

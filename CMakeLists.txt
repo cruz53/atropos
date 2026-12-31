@@ -41,8 +41,9 @@ add_library(atropos_frontend STATIC
 target_include_directories(atropos_frontend PUBLIC compiler/src)
 target_link_libraries(atropos_frontend PRIVATE atropos_warnings)
 
-# Works out the drawings of ladder, FBD, and SFC. It has no GUI dependency.
+# Works out the drawings, and describes every command. It has no GUI dependency.
 add_library(atropos_view STATIC
+  view/src/commands.cpp
   view/src/draw_fbd.cpp
   view/src/draw_ladder.cpp
   view/src/draw_sfc.cpp

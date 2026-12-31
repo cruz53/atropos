@@ -28,6 +28,9 @@ required.
 |---|---|
 | Open files | **Open**, or drop them on the window, or pass them on the command line. Each gets a tab. |
 | Start from an example | **File > New From Example** |
+| See everything a language has | The **Commands** pane on the right. F4 hides and shows it. |
+| Insert a command | Double-click it in the pane. The part to fill in is selected. |
+| Find out what something does | Rest the mouse on it, in the pane, the text, or the drawing |
 | Change tabs | Click one, or Ctrl+PgDn and Ctrl+PgUp. Ctrl+W closes it. |
 | Find the text of something drawn | Click it in the drawing |
 | Find the drawing of some text | Click the text; its rung, box, or step is highlighted |
@@ -60,14 +63,18 @@ The size of the text is kept for each user, not with the project.
 | `src/document` | One open file: loads, saves, and checks it |
 | `src/source_editor` | The text side |
 | `src/drawing_canvas` | The drawing side: paints, scrolls, zooms, moves boxes |
+| `src/command_pane` | The list of commands |
+| `src/shape_painter` | Paints the symbols in drawings and icons |
 | `src/settings_dialog` | The settings window |
 | `src/files` | Reading and writing files |
 | `src/examples.h` | The programs under New From Example |
 | `src/theme.h` | Every color. The application is dark; change it here |
-| `../view/src` | Decides where everything goes: `draw_ladder`, `draw_fbd`, `draw_sfc` |
+| `../view/src/draw_*` | Decide where everything goes in a drawing |
+| `../view/src/commands` | Describes every command: icon, explanation, and text to insert. To add or reword one, change it here. |
 
 The `view` library does not use wxWidgets. The tests treat ladder and FBD drawings as
-circuits, and check that they do what the source says.
+circuits, and check that they do what the source says. They also insert every command and
+check that the result is correct source.
 
 ## Not supported yet
 

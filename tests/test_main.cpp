@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "ast_json.h"
+#include "commands.h"
 #include "frontend.h"
 #include "picture.h"
 #include "settings.h"
@@ -645,6 +646,197 @@ void testSettings() {
     expectEqual("round trip", overflow(change("")), "fault");
 }
 
+// ---------------------------------------------------------------------------
+// Commands
+
+// Whatever the command pane inserts has to be correct where it belongs. Its names are
+// not declared, so only problems with the syntax count.
+void testCommands() {
+    const auto wrap = [](CommandSet set, const Command& command) -> std::string {
+        const std::string text = command.insertText();
+        using Place = Command::Place;
+        if (command.place == Place::File) return text;
+        if (command.place == Place::Program) return "PROGRAM P\n" + text + "\nEND_PROGRAM";
+        if (command.place == Place::Declaration) {
+            return "PROGRAM P\nVAR\n" + text + "\nEND_VAR\nEND_PROGRAM";
+        }
+        std::string body;
+        switch (set) {
+            case CommandSet::Ladder:
+                body = "LADDER L\n" +
+                       (command.place == Place::Item     ? text
+                        : command.place == Place::Value  ? "RUNG R " + text + " -> X;"
+                        : command.place == Place::Output ? "RUNG R A " + text + ";"
+                                                         : "RUNG R A " + text + " -> X;") +
+                       "\nEND_LADDER";
+                break;
+            case CommandSet::StructuredText:
+                body = command.place == Place::Statement      ? text
+                       : command.place == Place::Continuation ? "X := A " + text + ";"
+                                                              : "X := " + text + ";";
+                body = "ST S\nFOR n := 1 TO 2 DO\n" + body + "\nEND_FOR;\nEND_ST";
+                break;
+            case CommandSet::FunctionBlockDiagram:
+                body = "FBD F\n" +
+                       (command.place == Place::Item    ? text
+                        : command.place == Place::Value ? "NETWORK N AND(" + text + ", B) -> X;"
+                                                        : "NETWORK N " + text) +
+                       "\nEND_FBD";
+                break;
+            default: {
+                const bool isHeading = command.place == Place::ChartHeading;
+                const std::string condition = command.place == Place::Continuation ? "A " + text
+                                              : command.place == Place::Value      ? text
+                                                                                   : "A";
+                body = "SFC C " + (isHeading ? text : "") + "\n" +
+                       (command.place == Place::Item ? text : "") + "\nSTEP Q INITIAL\n" +
+                       (command.place == Place::Statement ? text : "") +
+                       "\nEND_STEP\nTRANSITION Z FROM Q TO Q WHEN " + condition +
+                       ";\nEND_SFC";
+            }
+        }
+        return "PROGRAM P\n" + body + "\nEND_PROGRAM";
+    };
+
+    for (CommandSet set :
+         {CommandSet::Structure, CommandSet::Ladder, CommandSet::StructuredText,
+          CommandSet::FunctionBlockDiagram, CommandSet::SequentialFunctionChart}) {
+        for (const Command& command : commandsOf(set)) {
+            const std::string name = titleOf(set) + ": " + command.name;
+            Diagnostics diagnostics;
+            analyze(wrap(set, command), diagnostics);
+            std::string problems;
+            for (const Diagnostic& diagnostic : diagnostics.sorted()) {
+                // 02: syntax. 0414: not a function. 0406: no such input.
+                const std::string id = diagnostic.id;
+                if (id.substr(0, 5) == "ATP02" || id == "ATP0414" || id == "ATP0406") {
+                    problems += id + " " + diagnostic.message + "; ";
+                }
+            }
+            expectEqual(name + " is correct", problems, "");
+            const auto marks = std::count(command.insert.begin(), command.insert.end(), '`');
+            const bool hasBlank = command.insert != "EXIT;" && command.insert != "CONTINUE;";
+            expectEqual(name + " has one part to fill in", std::to_string(marks),
+                        hasBlank ? "2" : "0");
+            bool fits = !command.icon.empty() && !command.summary.empty();
+            for (const Shape& shape : command.icon) {
+                fits = fits && shape.x >= 0 && shape.x <= kIconWidth && shape.y >= 0 &&
+                       shape.y <= kIconHeight;
+            }
+            expectEqual(name + " has an icon and a summary", fits ? "yes" : "no", "yes");
+        }
+    }
+
+    Diagnostics diagnostics;
+    const SourceFile file = analyze(
+        "PROGRAM P\nVAR\nEND_VAR\nLADDER L\nRUNG R A & !B -> X(S);\nEND_LADDER\nSFC C\n"
+        "ACTION A : ST\nX := 1;\nEND_ACTION\nSTEP S INITIAL\nEND_STEP\nEND_SFC\nEND_PROGRAM",
+        diagnostics);
+    std::string sets;
+    for (int line : {2, 5, 7, 9, 11}) sets += titleOf(commandSetAt(file, line)).substr(0, 3) + " ";
+    expectEqual("language at a line", sets, "Pro Lad Seq Str Seq ");
+    const auto find = [](CommandSet set, const std::string& symbol) {
+        const Command* command = findCommand(set, symbol);
+        return command == nullptr ? std::string("nothing") : command->name;
+    };
+    expectEqual("find a symbol", find(CommandSet::Ladder, "!"), "Normally-closed contact");
+    expectEqual("find ignores case", find(CommandSet::Ladder, "ton"), "TON  On-delay timer");
+    expectEqual("find a type", find(CommandSet::StructuredText, "real"), "REAL");
+    expectEqual("a variable is not a command", find(CommandSet::StructuredText, "Step"),
+                "nothing");
+
+    const auto symbols = [](const std::string& line) {
+        std::string found;
+        for (std::size_t i = 0; i < line.size(); ++i) found += symbolAt(line, i) + " ";
+        return found;
+    };
+    expectEqual("symbols in a line", symbols("!A->X(S);"), "! A -> -> X ( (S) ) ; ");
+    expectEqual("member in a line", symbols("S.T>=1"), "S . .T >= >= 1 ");
+
+    // Wherever the caret is, a rung, step, variable, or body must land between others.
+    const std::string source =
+        "PROGRAM P\n\nVAR\n    A, B : BOOL;\nEND_VAR\n\nLADDER L\n\n    RUNG R1\n        A &\n"
+        "        B -> A;\n    RUNG R2 A -> B;\n\nEND_LADDER\nST T\n    IF A THEN\n\n"
+        "        B := A;\n    END_IF;\nEND_ST\n\nFBD F\n    NETWORK N\n        A -> B;\n\n"
+        "        B -> A;\nEND_FBD\n\nSFC C\n\n    STEP S INITIAL\n        -> A;\n\n"
+        "    END_STEP\n    TRANSITION Q FROM S TO S\n        WHEN A;\n    ACTION D : LADDER\n"
+        "        RUNG R3\n            A -> B;\n    END_ACTION\n\nEND_SFC\n\nEND_PROGRAM\n";
+    Diagnostics unused;
+    const SourceFile whole = analyze(source, unused);
+    std::vector<std::string> lines;
+    std::istringstream stream(source);
+    for (std::string line; std::getline(stream, line);) lines.push_back(line);
+    std::string wrong;
+    int tried = 0;
+    for (std::size_t caret = 1; caret <= lines.size(); ++caret) {
+        const CommandSet here = commandSetAt(whole, static_cast<int>(caret));
+        for (CommandSet set :
+             {CommandSet::Structure, CommandSet::Ladder, CommandSet::StructuredText,
+              CommandSet::FunctionBlockDiagram, CommandSet::SequentialFunctionChart}) {
+            for (const Command& command : commandsOf(set)) {
+                if (!command.hasOwnLine()) continue;
+                if (command.place == Command::Place::Item && set != here) continue;
+                const Insertion insertion = placeCommand(source, static_cast<int>(caret), command);
+                std::string changed;
+                for (std::size_t i = 0; i <= lines.size(); ++i) {
+                    if (i > 0) changed += lines[i - 1] + "\n";
+                    if (static_cast<int>(i) == insertion.afterLine) changed += insertion.text + "\n";
+                }
+                Diagnostics found;
+                analyze(changed, found);
+                ++tried;
+                for (const Diagnostic& diagnostic : found.sorted()) {
+                    if (std::string(diagnostic.id).substr(0, 5) != "ATP02") continue;
+                    wrong += command.name + " at line " + std::to_string(caret) + ": " +
+                             diagnostic.message + "\n";
+                    break;
+                }
+            }
+        }
+    }
+    expectEqual("inserting anywhere keeps the source correct", wrong, "");
+    expectEqual("insertions were tried", tried > 500 ? "yes" : "no", "yes");
+
+    const Command& ifCommand = *findCommand(CommandSet::StructuredText, "IF");
+    const Insertion nested = placeCommand(source, 17, ifCommand);
+    expectEqual("statement on a blank line", nested.text,
+                "        IF Condition THEN\n            Output := TRUE;\n        END_IF;");
+    expectEqual("part to fill in",
+                std::to_string(nested.afterLine) + " " + (nested.replacesNext ? "replaces " : "") +
+                    std::to_string(nested.selectLine) + ":" + std::to_string(nested.selectColumn) +
+                    "+" + std::to_string(nested.selectLength),
+                "16 replaces 0:11+9");
+
+    const Command& contact = *findCommand(CommandSet::Ladder, "!");
+    // The editor has one more line than the source, after the last line end.
+    for (const std::string& text : {source, std::string()}) {
+        const int last = static_cast<int>(std::count(text.begin(), text.end(), '\n')) + 1;
+        expectEqual("nothing belongs after the end", belongsAt(text, last, contact) ? "yes" : "no",
+                    "no");
+        expectEqual("statement at the end",
+                    placeCommand(text, last, ifCommand).afterLine < last ? "inside" : "after",
+                    text.empty() ? "after" : "inside");
+    }
+    std::string places;
+    for (std::size_t line = 1; line <= lines.size(); ++line) {
+        if (belongsAt(source, static_cast<int>(line), contact)) places += std::to_string(line) + " ";
+    }
+    expectEqual("lines where a contact can go", places, "8 9 10 11 12 13 38 39 ");
+
+    const Picture picture = drawPicture(file, measure, 400);
+    std::string elements;
+    for (const Shape& shape : picture.items.front().shapes) {
+        if (shape.kind == Shape::Kind::Wire || shape.kind == Shape::Kind::Rail ||
+            shape.kind == Shape::Kind::Text) {
+            continue;
+        }
+        const Command* command = commandAt(picture, shape.x, shape.y);
+        elements += (command == nullptr ? "nothing" : command->name) + ", ";
+    }
+    expectEqual("elements of a drawing", elements,
+                "Normally-open contact, Normally-closed contact, Set coil, ");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -661,6 +853,7 @@ int main(int argc, char** argv) {
     testNetworkPictures();
     testChartPictures();
     testSettings();
+    testCommands();
     std::cout << passed << " passed, " << failures << " failed\n";
     return failures == 0 ? 0 : 1;
 }

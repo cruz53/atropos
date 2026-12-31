@@ -205,6 +205,7 @@ public:
         beginBody("SFC", body.name, body.pos);
         if (body.reset) condition("reset_when", *body.reset);
         if (body.clear) condition("clear_when", *body.clear);
+        if (body.hold) condition("hold_when", *body.hold);
         list("steps", body.steps);
         list("transitions", body.transitions);
         list("actions", body.actions);

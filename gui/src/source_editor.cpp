@@ -15,7 +15,7 @@ const char* const kKeywords =
     "program end_program var end_var ladder end_ladder rung st end_st fbd end_fbd sfc end_sfc "
     "true false if then elsif else end_if case of end_case for to by do end_for while "
     "end_while repeat until end_repeat exit continue and or xor not mod network wire step "
-    "end_step initial transition from when action end_action clear";
+    "end_step initial transition from when action end_action reset clear hold entry";
 // The lexer has one keyword list, so types and standard elements share it.
 const char* const kStandardNames =
     " bool sint int dint lint usint uint udint ulint real lreal time"
@@ -62,6 +62,16 @@ SourceEditor::SourceEditor(wxWindow* parent, int textSize) : wxStyledTextCtrl(pa
     IndicatorSetForeground(kErrorIndicator, theme::error());
     IndicatorSetStyle(kWarningIndicator, wxSTC_INDIC_SQUIGGLE);
     IndicatorSetForeground(kWarningIndicator, theme::warning());
+
+    CallTipSetBackground(theme::panel());
+    CallTipSetForeground(theme::text());
+    SetMouseDwellTime(500);
+    Bind(wxEVT_STC_DWELLSTART, [this](wxStyledTextEvent& event) { explain(event.GetPosition()); });
+    Bind(wxEVT_STC_DWELLEND, [this](wxStyledTextEvent&) { CallTipCancel(); });
+    Bind(wxEVT_LEAVE_WINDOW, [this](wxMouseEvent& event) {
+        CallTipCancel();
+        event.Skip();
+    });
 
     updateLineNumberWidth();
     Bind(wxEVT_STC_CHANGE, [this](wxStyledTextEvent& event) {
@@ -134,4 +144,68 @@ void SourceEditor::showDiagnostics(const std::vector<atropos::Diagnostic>& diagn
 void SourceEditor::jumpTo(atropos::SourcePos pos) {
     GotoPos(positionOf(pos));
     VerticalCentreCaret();
+}
+
+void SourceEditor::explain(int position) {
+    if (position < 0 || !commandSetAt) return;
+    // The mouse may have left since it stopped moving.
+    if (!GetClientRect().Contains(ScreenToClient(wxGetMousePosition()))) return;
+    for (int style : {wxSTC_PAS_COMMENT, wxSTC_PAS_COMMENT2, wxSTC_PAS_COMMENTLINE}) {
+        if (GetStyleAt(position) == style) return;
+    }
+    const int line = LineFromPosition(position);
+    const wxCharBuffer text = GetLineRaw(line);
+    const std::string symbol =
+        atropos::symbolAt(std::string(text.data(), text.length()),
+                          static_cast<std::size_t>(position - PositionFromLine(line)));
+    const atropos::Command* command = atropos::findCommand(commandSetAt(line + 1), symbol);
+    if (command != nullptr) {
+        CallTipShow(position, wxString::FromUTF8(command->tooltip().c_str()));
+    }
+}
+
+bool SourceEditor::insert(const atropos::Command& command) {
+    if (!command.hasOwnLine() && !atropos::belongsAt(source(), caretLine(), command)) return false;
+    CallTipCancel();
+    BeginUndoAction();
+    int start = 0;
+    int length = 0;
+    if (command.hasOwnLine()) {
+        const atropos::Insertion insertion =
+            atropos::placeCommand(source(), caretLine(), command);
+        wxString text = wxString::FromUTF8(insertion.text.c_str());
+        if (GetEOLMode() == wxSTC_EOL_CRLF) text.Replace("\n", "\r\n");
+        const wxString lineEnd = GetEOLMode() == wxSTC_EOL_CRLF ? "\r\n" : "\n";
+        const int first = insertion.afterLine;  // From 0, as the editor counts.
+        if (insertion.replacesNext) {
+            SetTargetRange(PositionFromLine(first), GetLineEndPosition(first));
+            ReplaceTarget(text);
+        } else if (first < GetLineCount()) {
+            InsertText(PositionFromLine(first), text + lineEnd);
+        } else {
+            InsertText(GetLength(), lineEnd + text);
+        }
+        start = PositionFromLine(first + insertion.selectLine) + insertion.selectColumn;
+        length = insertion.selectLength;
+    } else {
+        std::string text = command.insert;
+        ReplaceSelection("");
+        const int position = GetCurrentPos();
+        const int before = position > 0 ? GetCharAt(position - 1) : ' ';
+        const int after = position < GetLength() ? GetCharAt(position) : ' ';
+        if (!wxIsspace(before) && before != '(') text = " " + text;
+        if (!wxIsspace(after) && after != ')' && after != ';' && after != ',') text += " ";
+        const std::size_t open = text.find('`');
+        const std::size_t close = text.find('`', open + 1);
+        start = position + static_cast<int>(open);
+        length = static_cast<int>(close - open) - 1;
+        text.erase(close, 1);
+        text.erase(open, 1);
+        InsertText(position, wxString::FromUTF8(text.c_str()));
+    }
+    EndUndoAction();
+    SetSelection(start, start + length);
+    EnsureCaretVisible();
+    SetFocus();
+    return true;
 }

@@ -21,8 +21,9 @@ public:
         for (std::size_t i = 0; i < chart_.steps.size(); ++i) {
             stepIndex_.emplace(toUpper(chart_.steps[i].name), i);
         }
-        if (chart_.reset) checkCondition(*chart_.reset, semantics_);
-        if (chart_.clear) checkCondition(*chart_.clear, semantics_);
+        for (const auto* condition : {&chart_.reset, &chart_.clear, &chart_.hold}) {
+            if (*condition) checkCondition(**condition, semantics_);
+        }
         checkActions();
         checkOutputs();
         const bool isConnected = checkTransitions();

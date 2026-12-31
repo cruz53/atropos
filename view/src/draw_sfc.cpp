@@ -62,7 +62,8 @@ public:
         int y = 4;
         int width = 0;
         for (const auto& [word, condition] :
-             {std::pair{"RESET", chart_.reset.get()}, std::pair{"CLEAR", chart_.clear.get()}}) {
+             {std::pair{"RESET", chart_.reset.get()}, std::pair{"CLEAR", chart_.clear.get()},
+              std::pair{"HOLD", chart_.hold.get()}}) {
             if (condition == nullptr) continue;
             const std::string content = std::string(word) + " WHEN " + shorten(toText(*condition));
             drawn.item.shapes.push_back(text(kMargin + kBoxPadding, y + kLineHeight / 2, content,

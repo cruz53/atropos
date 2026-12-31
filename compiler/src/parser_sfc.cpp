@@ -12,11 +12,13 @@ SfcBody Parser::parseSfcBody() {
     language_ = Language::Ladder;
     const SourcePos start = current_.pos;
     parseBodyHeader(body.name, body.pos);
-    for (const char* word : {"RESET", "CLEAR"}) {
+    for (const auto& [word, condition] : {std::pair{"RESET", &body.reset},
+                                          std::pair{"CLEAR", &body.clear},
+                                          std::pair{"HOLD", &body.hold}}) {
         if (!acceptWord(word)) continue;
         try {
             expectWord("WHEN", std::string("after ") + word);
-            (sameName(word, "RESET") ? body.reset : body.clear) = parseContactExpression();
+            *condition = parseContactExpression();
         } catch (const SyntaxError&) {
             const int line = previousEnd_.line;
             while (current_.pos.line == line && !atProgramWord() && !atEndWord()) advance();

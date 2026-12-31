@@ -4,7 +4,7 @@
 PROGRAM Charts
 
 VAR
-    StartPB, Fault, EStopOK, ClearPB, HighLevel, LowLevel, PermissiveOK : BOOL;
+    StartPB, Fault, EStopOK, ClearPB, PausePB, HighLevel, LowLevel, PermissiveOK : BOOL;
     ReadyLight, FillValve, Mixer, DrainValve, MixDoneFlag, Filling_Now : BOOL;
     FullA, FullB, ValveA, ValveB, Running, Step : BOOL;
     BatchCount : INT;
@@ -57,7 +57,7 @@ SFC BatchSequence RESET WHEN !EStopOK CLEAR WHEN ClearPB & StartPB
 
 END_SFC
 
-SFC Parallel
+SFC Parallel HOLD WHEN PausePB | Fault
 
     STEP Ready INITIAL
     END_STEP

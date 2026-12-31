@@ -4,7 +4,6 @@
 #include <wx/dnd.h>
 #include <wx/filedlg.h>
 #include <wx/filename.h>
-#include <wx/splitter.h>
 #include <wx/stopwatch.h>
 
 #include "examples.h"
@@ -16,6 +15,8 @@
 namespace {
 
 const char* const kTextSizeKey = "TextSize";
+const char* const kCommandsKey = "ShowCommands";
+constexpr int kCommandsWidth = 270;
 
 enum {
     idCompile = wxID_HIGHEST + 1,
@@ -26,6 +27,7 @@ enum {
     idZoomOut,
     idZoomReset,
     idResetLayout,
+    idCommands,
     idNewExample,  // Followed by one more for each example. Keep it last.
 };
 
@@ -115,6 +117,8 @@ void MainFrame::buildMenus() {
     auto* build = new wxMenu;
     build->Append(idCompile, "&Compile\tF7");
     auto* view = new wxMenu;
+    view->AppendCheckItem(idCommands, "&Commands\tF4");
+    view->AppendSeparator();
     view->Append(idNextTab, "&Next Tab\tCtrl+PgDn");
     view->Append(idPreviousTab, "&Previous Tab\tCtrl+PgUp");
     view->AppendSeparator();
@@ -144,6 +148,7 @@ void MainFrame::buildMenus() {
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { current()->canvas().resetZoom(); }, idZoomReset);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { current()->resetLayout(); }, idResetLayout);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { closeTab(); }, wxID_CLOSE);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { showCommands(!columns_->IsSplit()); }, idCommands);
 }
 
 void MainFrame::buildLayout() {
@@ -164,11 +169,22 @@ void MainFrame::buildLayout() {
     addButton("Save", wxID_SAVE);
     addButton("Compile (F7)", idCompile);
     buttons->AddStretchSpacer();
+    addButton("Commands (F4)", idCommands);
     addButton("Settings", wxID_PREFERENCES);
 
     auto* rows = new wxSplitterWindow(root, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                       wxSP_LIVE_UPDATE | wxSP_3DSASH);
-    tabs_ = new wxAuiNotebook(rows, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+    columns_ = new wxSplitterWindow(rows, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+                                    wxSP_LIVE_UPDATE | wxSP_3DSASH);
+    commands_ = new CommandPane(columns_);
+    commands_->onChosen = [this](const atropos::Command& command) {
+        if (!current()->editor().insert(command)) {
+            SetStatusText("First click where it should go: inside " +
+                          wxString::FromUTF8(titleOf(command.set).c_str()) + " logic.");
+            wxBell();
+        }
+    };
+    tabs_ = new wxAuiNotebook(columns_, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                               wxAUI_NB_TOP | wxAUI_NB_TAB_MOVE | wxAUI_NB_SCROLL_BUTTONS |
                                   wxAUI_NB_CLOSE_ON_ALL_TABS | wxAUI_NB_MIDDLE_CLICK_CLOSE |
                                   wxNO_BORDER);
@@ -191,9 +207,16 @@ void MainFrame::buildLayout() {
 
     rows->SetMinimumPaneSize(FromDIP(80));
     rows->SetSashGravity(1.0);  // The output keeps its height when the window grows.
-    rows->SplitHorizontally(tabs_, output_);
+    rows->SplitHorizontally(columns_, output_);
+    columns_->SetMinimumPaneSize(FromDIP(150));
+    columns_->SetSashGravity(1.0);
+    columns_->Initialize(tabs_);
+    commands_->Hide();
     // The panes have no real size until the window has been laid out.
-    CallAfter([this, rows] { rows->SetSashPosition(rows->GetSize().y - FromDIP(190)); });
+    CallAfter([this, rows] {
+        rows->SetSashPosition(rows->GetSize().y - FromDIP(190));
+        showCommands(wxConfig::Get()->ReadBool(kCommandsKey, true));
+    });
 
     auto* layout = new wxBoxSizer(wxVERTICAL);
     layout->Add(buttons, 0, wxEXPAND);
@@ -236,7 +259,9 @@ Document* MainFrame::addDocument() {
     events.log = [this](const wxString& line) { log(line); };
     events.titleChanged = [this](Document& document) { updateTitle(document); };
     events.analyzed = [this](Document& document) {
-        if (&document == current()) showProblems();
+        if (&document != current()) return;
+        showProblems();
+        commands_->show(document.commandSets());
     };
     events.caretMoved = [this](Document& document) {
         if (&document == current()) showCaret();
@@ -321,6 +346,7 @@ void MainFrame::showDocument() {
 }
 
 void MainFrame::showCaret() {
+    commands_->show(current()->commandSets());
     SourceEditor& editor = current()->editor();
     SetStatusText(wxString::Format("Line %d, column %d", editor.caretLine(),
                                    editor.GetColumn(editor.GetCurrentPos()) + 1),
@@ -414,6 +440,17 @@ void MainFrame::log(const wxString& line) {
 
 // ---------------------------------------------------------------------------
 // Settings
+
+void MainFrame::showCommands(bool isShown) {
+    if (isShown && !columns_->IsSplit()) {
+        commands_->Show();
+        columns_->SplitVertically(tabs_, commands_, -FromDIP(kCommandsWidth));
+    } else if (!isShown && columns_->IsSplit()) {
+        columns_->Unsplit(commands_);
+    }
+    GetMenuBar()->Check(idCommands, isShown);
+    wxConfig::Get()->Write(kCommandsKey, isShown);
+}
 
 void MainFrame::editSettings() {
     const wxString projectFile = projectFileFor(current()->path());

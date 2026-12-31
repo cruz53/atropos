@@ -342,6 +342,7 @@ struct SfcBody {
     SourcePos pos;
     std::unique_ptr<Expression> reset;  // RESET WHEN. Null if there is none.
     std::unique_ptr<Expression> clear;  // CLEAR WHEN. Null if there is none.
+    std::unique_ptr<Expression> hold;   // HOLD WHEN. Null if there is none.
     std::vector<SfcStep> steps;
     std::vector<SfcTransition> transitions;
     std::vector<SfcAction> actions;

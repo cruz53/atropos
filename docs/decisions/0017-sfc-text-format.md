@@ -18,6 +18,7 @@ step lasts at least one scan, and actions do not get an extra scan when their st
 
 `RESET WHEN` returns a chart to its initial step and leaves variables set with `(S)`
 alone. `CLEAR WHEN` does the same and also turns those variables off.
+`HOLD WHEN` pauses a chart where it is, with its plain outputs off.
 
 ## Consequences
 

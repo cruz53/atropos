@@ -121,7 +121,8 @@ The first time a chart runs, the initial step becomes active and no transition i
 tested. On every scan after that:
 
 1. If a `RESET WHEN` or `CLEAR WHEN` condition is TRUE, the chart returns to its initial
-   step (§6.1), and steps 2 and 3 are skipped. `EXIT` actions do not run.
+   step (§6.1), and steps 2 and 3 are skipped. `EXIT` actions do not run. Otherwise, if
+   `HOLD WHEN` is TRUE, the chart is paused (§6.2), and nothing below happens.
 2. Transitions from the steps that are already active are tested, in source order. All
    conditions use values from before any step changes. A step can be left by only one
    transition.
@@ -139,10 +140,11 @@ already TRUE.
 
 ### 6.1 Reset and Clear
 
-A chart can have either condition, or both, written in this order:
+A chart can have any of the three conditions `RESET`, `CLEAR`, and `HOLD`, written in this
+order:
 
 ```sfc
-SFC BatchSequence RESET WHEN !EStopOK CLEAR WHEN ClearPB
+SFC BatchSequence RESET WHEN !EStopOK CLEAR WHEN ClearPB HOLD WHEN GuardOpen
 ```
 
 | | Goes to the initial step | Variables set with `(S)` |
@@ -161,8 +163,27 @@ SFC BatchSequence RESET WHEN !EStopOK CLEAR WHEN ClearPB
 `RESET` keeps `(S)` variables because the chart cannot know whether turning them off is
 safe. `CLEAR` is for when the program's author does know.
 
-Neither is a safety function. They shall not take the place of a hardwired or
-safety-rated stop.
+### 6.2 Hold
+
+`HOLD WHEN` pauses a chart where it is, and lets it go on from the same place. It is for a
+guard that is opened, a jam downstream, or a pause button in the middle of a batch: cases
+where starting over would waste the batch.
+
+While the condition is TRUE:
+
+* no transition is tested, so the active steps stay active
+* the time of each step stops, and goes on from the same value afterwards
+* plain `->` outputs turn off, so that a valve or motor is not left running
+* variables set with `(S)` keep their values
+* no action runs, and `ENTRY` actions do not run again afterwards
+
+If the chart has not started yet, it starts when the condition becomes FALSE. `RESET` and
+`CLEAR` apply even while a chart is held.
+
+An output that must stay on during a hold, such as a clamp, should be driven with `(S)`.
+
+None of these conditions is a safety function. They shall not take the place of a
+hardwired or safety-rated stop.
 
 ## 7. Checks
 
@@ -205,6 +226,7 @@ win because one above it from the same step has the same condition.
 ```ebnf
 body       = "SFC" ident [ "RESET" "WHEN" contact_expr ]
              [ "CLEAR" "WHEN" contact_expr ]
+             [ "HOLD" "WHEN" contact_expr ]
              { step | transition | action } "END_SFC" ;
 step       = "STEP" ident [ "INITIAL" ] { output | run } "END_STEP" ;
 output     = "->" ref [ "(" ( "S" | "R" ) ")" ] ";" ;
@@ -223,9 +245,10 @@ Decided:
 
 * No extra scan when a step ends (§5).
 * `RESET WHEN` keeps `(S)` variables, and `CLEAR WHEN` turns them off (§6.1).
+* `HOLD WHEN` pauses a chart (§6.2).
 
 Still to review:
 
-1. **Hold.** There is no way to freeze a chart in place. `HOLD WHEN` could work like
-   `RESET WHEN`, if it is needed.
+1. **Outputs during a hold (§6.2).** Draft: plain outputs turn off. The alternative is to
+   leave them as they were, which would keep a filling valve open.
 2. **Timed qualifiers (§8).** Draft: left out, because the step time covers them.

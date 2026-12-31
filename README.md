@@ -433,7 +433,8 @@ A desktop application shows the text and its drawing side by side. See
 The immediate priorities are:
 
 1. Define the project charter and architectural boundaries.
-2. Define the source and project model.
+2. Define the source and project model. *(first draft of hardware, tasks, and
+   I/O in `spec/hardware.md`)*
 3. Define the execution model. *(draft in `spec/`)*
 4. Define the common type and variable system. *(draft in
    `spec/type-system.md`)*

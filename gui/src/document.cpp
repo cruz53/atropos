@@ -35,6 +35,7 @@ Document::Document(wxWindow* parent, int textSize, Events events)
 
     canvas_->onClicked = [this](atropos::SourcePos pos) { editor_->jumpTo(pos); };
     canvas_->onLayoutChanged = [this] { saveLayout(); };
+    editor_->commandSetAt = [this](int line) { return commandSetAt(canvas_->file(), line); };
 
     refreshTimer_.SetOwner(this);
     Bind(wxEVT_TIMER, [this](wxTimerEvent&) { analyze(); });
@@ -212,6 +213,25 @@ void Document::showDrawing(bool isShown) {
     } else {
         splitter_->Unsplit(canvas_);
     }
+}
+
+std::vector<atropos::CommandSet> Document::commandSets() const {
+    constexpr auto structure = atropos::CommandSet::Structure;
+    const atropos::SourceFile& file = canvas_->file();
+    const atropos::CommandSet here = commandSetAt(file, editor_->caretLine());
+    if (here != structure) return {here, structure};
+    for (const atropos::Program& program : file.programs) {
+        if (program.bodies.empty()) continue;
+        const atropos::SourcePos first =
+            std::visit([](const auto& body) { return body.pos; }, program.bodies.front());
+        const atropos::CommandSet language = commandSetAt(file, first.line);
+        // Variables come first only while they are being declared.
+        const bool isDeclaring = !program.declarations.empty() &&
+                                 editor_->caretLine() >= program.declarations[0].typePos.line - 1;
+        if (isDeclaring) return {structure, language};
+        return {language, structure};
+    }
+    return {structure};
 }
 
 void Document::jumpTo(atropos::SourcePos pos) {

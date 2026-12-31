@@ -8,45 +8,14 @@
 #include <cstdlib>
 #include <utility>
 
+#include "commands.h"
 #include "theme.h"
 
 using atropos::Shape;
 
-namespace {
-
-// Solid line with square ends, so pieces of the rails meet without a visible joint.
-wxPen makePen(int width) {
-    wxPen pen(theme::text(), width);
-    pen.SetCap(wxCAP_BUTT);
-    return pen;
-}
-
-// One side of a coil: the part of a circle within 55 degrees of the wire.
-// Drawn as short lines because the library's own arcs differ between systems.
-void drawCoilSide(wxGCDC& dc, int centerX, int centerY, int direction) {
-    constexpr int kSteps = 12;
-    constexpr double kHalfAngle = 55 * 3.14159265358979 / 180;
-    constexpr int kRadius = atropos::kCoilHalfWidth;
-    wxGraphicsContext* context = dc.GetGraphicsContext();
-    wxGraphicsPath path = context->CreatePath();
-    for (int i = 0; i <= kSteps; ++i) {
-        const double angle = -kHalfAngle + 2 * kHalfAngle * i / kSteps;
-        const double x = centerX + direction * kRadius * std::cos(angle);
-        const double y = centerY + kRadius * std::sin(angle);
-        if (i == 0) path.MoveToPoint(x, y);
-        else path.AddLineToPoint(x, y);
-    }
-    context->StrokePath(path);
-}
-
-}  // namespace
-
 DrawingCanvas::DrawingCanvas(wxWindow* parent) : wxScrolledCanvas(parent, wxID_ANY) {
     SetBackgroundStyle(wxBG_STYLE_PAINT);
     SetBackgroundColour(theme::background());
-    // Sized in drawing units, so that text grows and shrinks with everything else.
-    font_ = wxFont(wxFontInfo(wxSize(0, 13)).Family(wxFONTFAMILY_SWISS));
-    boldFont_ = font_.Bold();
     SetScrollRate(kScrollStep, kScrollStep);
 
     Bind(wxEVT_PAINT, &DrawingCanvas::onPaint, this);
@@ -77,7 +46,7 @@ void DrawingCanvas::redraw() {
     wxBitmap bitmap(1, 1);
     wxMemoryDC memory(bitmap);
     wxGCDC dc(memory);
-    dc.SetFont(boldFont_);  // The widest font used, so nothing can overflow.
+    dc.SetFont(painter_.boldFont());  // The widest, so nothing can overflow.
     const auto measure = [&dc](const std::string& text) {
         return dc.GetTextExtent(wxString::FromUTF8(text.c_str())).x;
     };
@@ -166,6 +135,8 @@ void DrawingCanvas::onMouseDown(wxMouseEvent& event) {
         drag_.start = toDrawing(event.GetPosition());
         drag_.from = {spot.x - spot.originX, spot.y - spot.originY};
         drag_.hasMoved = false;
+        explained_ = nullptr;
+        UnsetToolTip();  // It would be in the way.
         CaptureMouse();
     }
     if (onClicked) onClicked(spot.pos);
@@ -177,6 +148,7 @@ void DrawingCanvas::onMouseMove(wxMouseEvent& event) {
         const bool canMove =
             index >= 0 && !picture_.spots[static_cast<std::size_t>(index)].boxKey.empty();
         SetCursor(canMove ? wxCursor(wxCURSOR_SIZING) : wxNullCursor);
+        showTooltip(event.GetPosition());
         return;
     }
     const wxPoint moved = toDrawing(event.GetPosition()) - drag_.start;
@@ -188,6 +160,15 @@ void DrawingCanvas::onMouseMove(wxMouseEvent& event) {
     layout_.set(drag_.boxKey, {snap(std::max(0, drag_.from.x + moved.x)),
                                snap(std::max(0, drag_.from.y + moved.y))});
     redraw();
+}
+
+void DrawingCanvas::showTooltip(const wxPoint& window) {
+    const wxPoint point = toDrawing(window);
+    const atropos::Command* command = atropos::commandAt(picture_, point.x, point.y);
+    if (command == explained_) return;
+    explained_ = command;
+    if (command == nullptr) UnsetToolTip();
+    else SetToolTip(wxString::FromUTF8(command->tooltip().c_str()));
 }
 
 void DrawingCanvas::onMouseUp(wxMouseEvent&) {
@@ -221,7 +202,7 @@ void DrawingCanvas::onPaint(wxPaintEvent&) {
     const int viewTop = static_cast<int>(offsetY / scale());
     const int viewBottom = static_cast<int>((offsetY + GetClientSize().y) / scale()) + 1;
 
-    for (const Shape& shape : picture_.headings) drawShape(dc, shape);
+    for (const Shape& shape : picture_.headings) painter_.draw(dc, shape);
     if (selected_ >= 0) {
         const auto& spot = picture_.spots[static_cast<std::size_t>(selected_)];
         dc.SetPen(*wxTRANSPARENT_PEN);
@@ -230,95 +211,6 @@ void DrawingCanvas::onPaint(wxPaintEvent&) {
     }
     for (const auto& item : picture_.items) {
         if (item.top > viewBottom || item.top + item.height < viewTop) continue;
-        for (const Shape& shape : item.shapes) drawShape(dc, shape);
-    }
-}
-
-void DrawingCanvas::drawShape(wxGCDC& dc, const Shape& shape) const {
-    const wxPen thin = makePen(1);
-    const wxPen symbol = makePen(2);
-    const int half = atropos::kSymbolHalfHeight;
-
-    switch (shape.kind) {
-        case Shape::Kind::Wire:
-            dc.SetPen(thin);
-            dc.DrawLine(shape.x, shape.y, shape.x2, shape.y2);
-            break;
-        case Shape::Kind::Rail:
-            dc.SetPen(makePen(3));
-            dc.DrawLine(shape.x, shape.y, shape.x2, shape.y2);
-            break;
-        case Shape::Kind::OpenContact:
-        case Shape::Kind::ClosedContact: {
-            const int left = shape.x - atropos::kContactHalfWidth;
-            const int right = shape.x + atropos::kContactHalfWidth;
-            dc.SetPen(symbol);
-            dc.DrawLine(left, shape.y - half, left, shape.y + half);
-            dc.DrawLine(right, shape.y - half, right, shape.y + half);
-            if (shape.kind == Shape::Kind::ClosedContact) {
-                dc.DrawLine(left - 3, shape.y + half, right + 3, shape.y - half);
-            }
-            break;
-        }
-        case Shape::Kind::Coil: {
-            dc.SetPen(symbol);
-            drawCoilSide(dc, shape.x, shape.y, -1);
-            drawCoilSide(dc, shape.x, shape.y, 1);
-            if (!shape.text.empty()) {
-                dc.SetFont(boldFont_);
-                dc.SetTextForeground(theme::text());
-                const wxString letter = wxString::FromUTF8(shape.text.c_str());
-                const wxSize size = dc.GetTextExtent(letter);
-                dc.DrawText(letter, shape.x - size.x / 2, shape.y - size.y / 2);
-            }
-            break;
-        }
-        case Shape::Kind::Box:
-            dc.SetPen(thin);
-            dc.SetBrush(wxBrush(theme::box()));
-            dc.DrawRectangle(shape.x, shape.y, shape.x2 - shape.x, shape.y2 - shape.y);
-            break;
-        case Shape::Kind::Circle: {
-            const int radius = atropos::kCircleRadius;
-            dc.SetPen(thin);
-            dc.SetBrush(wxBrush(theme::background()));
-            dc.DrawCircle(shape.x, shape.y, radius);
-            break;
-        }
-        case Shape::Kind::Dot:
-            dc.SetPen(*wxTRANSPARENT_PEN);
-            dc.SetBrush(wxBrush(theme::text()));
-            dc.DrawCircle(shape.x, shape.y, 3);
-            break;
-        case Shape::Kind::Arrow: {
-            const wxPoint corners[] = {
-                {shape.x - 5, shape.y - 7}, {shape.x + 5, shape.y - 7}, {shape.x, shape.y + 1}};
-            dc.SetPen(*wxTRANSPARENT_PEN);
-            dc.SetBrush(wxBrush(theme::text()));
-            dc.DrawPolygon(3, corners);
-            break;
-        }
-        case Shape::Kind::Bar:
-            dc.SetPen(makePen(4));
-            dc.DrawLine(shape.x, shape.y, shape.x2, shape.y2);
-            break;
-        case Shape::Kind::Text: {
-            const bool isBold = shape.role == Shape::Role::Title ||
-                                shape.role == Shape::Role::Heading ||
-                                shape.role == Shape::Role::RungName;
-            wxColour color = theme::text();
-            if (shape.role == Shape::Role::Heading) color = theme::keyword();
-            if (shape.role == Shape::Role::RungName) color = theme::dimText();
-            if (shape.role == Shape::Role::Error) color = theme::error();
-            dc.SetFont(isBold ? boldFont_ : font_);
-            dc.SetTextForeground(color);
-            const wxString content = wxString::FromUTF8(shape.text.c_str());
-            const wxSize size = dc.GetTextExtent(content);
-            int x = shape.x;
-            if (shape.align == Shape::Align::Center) x -= size.x / 2;
-            if (shape.align == Shape::Align::Right) x -= size.x;
-            dc.DrawText(content, x, shape.y - size.y / 2);
-            break;
-        }
+        for (const Shape& shape : item.shapes) painter_.draw(dc, shape);
     }
 }

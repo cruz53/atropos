@@ -5,9 +5,11 @@
 #include <wx/aui/auibook.h>
 #include <wx/listctrl.h>
 #include <wx/notebook.h>
+#include <wx/splitter.h>
 
 #include <string>
 
+#include "command_pane.h"
 #include "document.h"
 
 class MainFrame : public wxFrame {
@@ -40,8 +42,11 @@ private:
     void log(const wxString& line);
 
     void editSettings();
+    void showCommands(bool isShown);  // Shows or hides the command pane.
 
+    wxSplitterWindow* columns_ = nullptr;  // The tabs, and the command pane.
     wxAuiNotebook* tabs_ = nullptr;
+    CommandPane* commands_ = nullptr;
     wxNotebook* output_ = nullptr;
     wxListCtrl* problems_ = nullptr;
     wxTextCtrl* log_ = nullptr;
