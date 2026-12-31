@@ -276,7 +276,7 @@ void check(const SourceFile& file, Diagnostics& diagnostics) {
             UniqueNames rungNames("rung name", diagnostics);
             for (const Rung& rung : body.rungs) {
                 rungNames.add(rung.name, rung.pos);
-                rungChecker.check(rung);
+                if (rung.condition) rungChecker.check(rung);
             }
         }
     }

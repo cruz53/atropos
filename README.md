@@ -413,6 +413,9 @@ There is no production compiler or runtime. The first part of the compiler, the
 ladder front end, parses and checks ladder source. It does not generate code yet.
 See [compiler/README.md](compiler/README.md) to build it.
 
+A desktop application shows the text and the ladder drawing side by side. See
+[gui/README.md](gui/README.md).
+
 The immediate priorities are:
 
 1. Define the project charter and architectural boundaries.

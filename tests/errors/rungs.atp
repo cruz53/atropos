@@ -31,7 +31,7 @@ LADDER Syntax
     RUNG OneArg       A -> MOVE(x);                       //! ATP0219
     RUNG ConstDest    A -> MOVE(x, 5);                    //! ATP0201
     RUNG Unclosed     (A | B -> X;                        //! ATP0210
-    RUNG NoSemicolon  A -> X                              //! ATP0208
+    RUNG NoSemicolon  A -> X(S)                           //! ATP0208
     RUNG BadTime      A & T1:TON(PT := T#30s1m) -> Y;     //! ATP0103
     RUNG BadNumber    GT(C, 3s) & A -> Y;                 //! ATP0104
     RUNG BadCharacter A @ -> X(S);                        //! ATP0101

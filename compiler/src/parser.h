@@ -29,6 +29,7 @@ private:
     bool atWord(std::string_view word) const;
     bool accept(TokenKind kind);
     Token expect(TokenKind kind, const std::string& id, const std::string& message);
+    void expectSemicolon(const std::string& after);
     [[noreturn]] void fail(SourcePos pos, const std::string& id, const std::string& message);
 
     // Program structure
@@ -41,7 +42,7 @@ private:
     void recoverToSemicolon();
 
     // Rungs
-    Rung parseRung();
+    void parseRung(Rung& rung);
     std::unique_ptr<Expression> parseExpression();
     std::unique_ptr<Expression> parseTerm();
     std::unique_ptr<Expression> parseContactOrElement();

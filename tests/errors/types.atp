@@ -26,7 +26,8 @@ VAR
     Preset : TON := T#3s;                                 //! ATP0409
     Copy : INT := Speed;                                  //! ATP0223
     NoType;                                               //! ATP0222
-    NoSemicolon : INT                                     //! ATP0208
+    NoSemicolon : BOOL                                    //! ATP0208
+    AfterNoSemicolon : BOOL;
 END_VAR
 
 VAR RETAIN                                                //! ATP0902
@@ -35,6 +36,8 @@ END_VAR
 
 LADDER Names
     RUNG Typo         Strat -> Motor;                     //! ATP0401
+    // Both are declared, despite the missing semicolon.
+    RUNG StillKnown   NoSemicolon -> AfterNoSemicolon;
     RUNG TypoAgain    Strat -> Pump;
     RUNG TypoTimer    Start & Timr1:TON(PT := T#1s) -> Valve;     //! ATP0401
     RUNG NoMember     Timer1.DN -> Kept;                  //! ATP0406

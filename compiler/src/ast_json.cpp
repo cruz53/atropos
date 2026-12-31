@@ -218,7 +218,9 @@ std::string toJson(const SourceFile& file) {
             json.position(body.pos);
             json.key("rungs");
             json.open('[');
-            for (const Rung& rung : body.rungs) tree(rung);
+            for (const Rung& rung : body.rungs) {
+                if (rung.condition) tree(rung);
+            }
             json.close(']');
             json.close('}');
         }

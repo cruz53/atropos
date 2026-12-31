@@ -1,5 +1,6 @@
 # Build output
 build/
+build-gui/
 out/
 dist/
 target/

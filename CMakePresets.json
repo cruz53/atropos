@@ -12,9 +12,23 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
+    },
+    {
+      "name": "gui",
+      "displayName": "Clang with Ninja, including the development environment",
+      "inherits": "clang",
+      "binaryDir": "${sourceDir}/build-gui",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_BUILD_TYPE": "Release",
+        "ATROPOS_BUILD_GUI": "ON"
+      }
     }
   ],
-  "buildPresets": [{ "name": "clang", "configurePreset": "clang" }],
+  "buildPresets": [
+    { "name": "clang", "configurePreset": "clang" },
+    { "name": "gui", "configurePreset": "gui" }
+  ],
   "testPresets": [
     {
       "name": "clang",

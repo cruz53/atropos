@@ -17,6 +17,7 @@ One file per significant decision: what was decided, why, and what it costs.
 | [0011](0011-declare-in-var.md) | Variables and instances are declared in VAR | Accepted | 2026-12-30 |
 | [0012](0012-types-and-conversions.md) | Elementary types and exact conversions | Proposed | 2026-12-30 |
 | [0013](0013-duplicate-coils.md) | Duplicate coils warn | Proposed | 2026-12-30 |
+| [0014](0014-desktop-application.md) | Desktop application built with wxWidgets | Proposed | 2026-12-30 |
 
 **Status values:** *Proposed* (reflected in the specification, awaiting
 maintainer acceptance), *Accepted*, *Superseded by NNNN*.

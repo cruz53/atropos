@@ -114,6 +114,9 @@ using Target = std::variant<Coil, MoveAction, FunctionBlockCall>;
 struct Rung {
     std::string name;
     SourcePos pos;
+    SourcePos end;  // Just past the ';'.
+    // Null if the rung has a syntax error. The rung is kept so that tools can still
+    // show where it is.
     std::unique_ptr<Expression> condition;
     std::vector<Target> targets;
 };

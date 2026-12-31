@@ -53,6 +53,20 @@ Token Parser::expect(TokenKind kind, const std::string& id, const std::string& m
     return token;
 }
 
+// A forgotten ';' is common and harmless to repair: if the next thing clearly starts
+// something new, report it and keep what was read. That avoids a string of false
+// errors about names that were in fact declared.
+void Parser::expectSemicolon(const std::string& after) {
+    if (accept(TokenKind::Semicolon)) return;
+    const std::string message = "expected ';' to end " + after;
+    const bool startsSomethingNew =
+        current_.pos.line > previousEnd_.line || at(TokenKind::EndOfFile) ||
+        at(TokenKind::KwRung) || at(TokenKind::KwEndLadder) || at(TokenKind::KwEndVar);
+    // Point at the end of the statement, not at whatever follows it.
+    if (!startsSomethingNew) fail(previousEnd_, "ATP0208", message);
+    diagnostics_.error(previousEnd_, "ATP0208", message);
+}
+
 void Parser::fail(SourcePos pos, const std::string& id, const std::string& message) {
     diagnostics_.error(pos, id, message);
     throw SyntaxError{};
@@ -200,10 +214,7 @@ Declaration Parser::parseDeclaration() {
         }
         declaration.initialValue = std::move(value);
     }
-    if (!at(TokenKind::Semicolon)) {
-        fail(previousEnd_, "ATP0208", "expected ';' to end the declaration");
-    }
-    advance();
+    expectSemicolon("the declaration");
     return declaration;
 }
 
@@ -246,10 +257,21 @@ LadderBody Parser::parseLadderBody() {
                 fail(unexpected.pos, "ATP0202",
                      "expected RUNG or END_LADDER, found " + describe(unexpected));
             }
-            body.rungs.push_back(parseRung());
         } catch (const SyntaxError&) {
             recoverToSemicolon();
+            continue;
         }
+
+        Rung rung;
+        try {
+            parseRung(rung);
+        } catch (const SyntaxError&) {
+            rung.condition = nullptr;
+            rung.targets.clear();
+            recoverToSemicolon();
+        }
+        rung.end = previousEnd_;
+        if (!rung.name.empty()) body.rungs.push_back(std::move(rung));
     }
 }
 
@@ -287,12 +309,11 @@ void Parser::recoverToSemicolon() {
 // ---------------------------------------------------------------------------
 // Rungs
 
-Rung Parser::parseRung() {
+void Parser::parseRung(Rung& rung) {
     advance();  // RUNG
     nestingDepth_ = 0;
     elementCount_ = 0;
 
-    Rung rung;
     const Token name = expectName("a rung name");
     rung.name = name.text;
     rung.pos = name.pos;
@@ -304,12 +325,7 @@ Rung Parser::parseRung() {
     }
     while (accept(TokenKind::Arrow)) rung.targets.push_back(parseTarget());
 
-    if (!at(TokenKind::Semicolon)) {
-        // Point at the end of the rung, not at whatever follows it.
-        fail(previousEnd_, "ATP0208", "expected ';' to end rung '" + rung.name + "'");
-    }
-    advance();
-    return rung;
+    expectSemicolon("rung '" + rung.name + "'");
 }
 
 // Power-flow binding (spec/ladder.md 4.1): there is no operator precedence.
